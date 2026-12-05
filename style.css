@@ -25,6 +25,7 @@ a{color:var(--gold)}
 .tv-frame{padding:5px;border-radius:20px;background:linear-gradient(135deg,var(--red),var(--gold) 50%,var(--blue));box-shadow:0 20px 60px rgba(0,0,0,.6),0 0 60px rgba(30,107,255,.25)}
 .tv{position:relative;aspect-ratio:16/9;background:#000;border-radius:15px;overflow:hidden}
 .tv .yt,.tv .fb{position:absolute;inset:0;z-index:1;background:#000}
+.tv .yt iframe, .tv .fb iframe { pointer-events: none; }
 .tv .yt > div,.tv .yt iframe,.tv .fb iframe{position:absolute;inset:0;width:100%!important;height:100%!important;border:0}
 /* Transparent layer over the video: blocks clicks, so nobody can pause or seek */
 .shield{position:absolute;inset:0;z-index:2;background:transparent}
