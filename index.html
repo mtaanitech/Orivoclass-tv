@@ -32,8 +32,8 @@
 
   <div class="lower">
     <span class="tag">Now</span>
-    <h2 id="nowTitle">We are off air</h2>
-    <button class="sm" id="fs" type="button">⛶ Fullscreen</button>
+    <div class="now-txt"><span class="marq" id="nowTitle">We are off air</span></div>
+    <button class="fsbtn" id="fs" type="button" aria-label="Fullscreen">⛶</button>
   </div>
 
   <div class="ticker">
@@ -76,6 +76,9 @@ function render(s) {
   $("badge").classList.toggle("off", !p);
   $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
   $("nowTitle").textContent = p ? (item.title || "Now showing") : "We are off air";
+  const nt = $("nowTitle");
+  nt.classList.remove("long");
+  nt.classList.toggle("long", nt.scrollWidth > nt.parentElement.clientWidth + 2);
 
   const tick = s.ticker || ("Welcome to " + s.name + " · Stay tuned");
   const t = $("tickText");
