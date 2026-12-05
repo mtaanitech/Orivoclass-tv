@@ -31,6 +31,7 @@ export function cleanState(d) {
     name: typeof d.name === "string" && d.name ? d.name : STATION_NAME,
     current: d.current && typeof d.current.url === "string"
       ? { url: d.current.url, title: d.current.title || "", at: d.current.at || 0 } : null,
+    ticker: typeof d.ticker === "string" ? d.ticker : "",
     queue: Array.isArray(d.queue)
       ? d.queue.filter(x => x && typeof x.url === "string").map(x => ({ url: x.url, title: x.title || "" })) : []
   };
