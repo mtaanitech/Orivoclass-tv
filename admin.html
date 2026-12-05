@@ -10,7 +10,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>Orivoclass Tv – Admin</h1>
+    <h1>ORIVOCLASS TV · ADMIN</h1>
     <span><a href="index.html" target="_blank" rel="noopener">View TV</a></span>
   </header>
 
@@ -54,6 +54,8 @@
       <h3>Station</h3>
       <label for="sname">Station name</label>
       <input type="text" id="sname" maxlength="60">
+      <label for="ticker">Scrolling news ticker text (shown under the TV)</label>
+      <input type="text" id="ticker" maxlength="300" placeholder="e.g. Welcome to Orivoclass Tv · Today: Evening News at 8PM">
       <div class="row"><button class="dng" id="signout">Sign out</button></div>
     </section>
   </div>
@@ -105,6 +107,7 @@ function render() {
   $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
   $("nowTitle").textContent = p ? (cur.title || p.kind) : "";
   if (document.activeElement !== $("sname")) $("sname").value = state.name;
+  if (document.activeElement !== $("ticker")) $("ticker").value = state.ticker || "";
 
   const q = $("queue"); q.textContent = "";
   state.queue.forEach((it, i) => {
@@ -132,6 +135,8 @@ $("add").onclick = () => {
 };
 $("stop").onclick = () => { state.current = null; render(); save(); };
 $("sname").onchange = () => { state.name = $("sname").value.trim() || "Orivoclass Tv"; render(); save(); };
+
+$("ticker").onchange = () => { state.ticker = $("ticker").value.trim(); save(); };
 
 $("signin").onclick = async () => {
   $("loginMsg").textContent = ""; $("loginMsg").className = "msg";
