@@ -3,35 +3,64 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Orivoclass Tv</title>
+<title>Orivoclass Tv – Watch Live</title>
+<meta name="theme-color" content="#050b1f">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1 id="name">Orivoclass Tv</h1>
-    <span class="live off" id="badge"><i></i><span id="badgeT">OFF AIR</span></span>
-  </header>
-
-  <div class="tv" id="tv">
-    <div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span id="offMsg">We will be back shortly…</span></div>
+<div class="topbar"><div class="bar-in">
+  <div class="brand">
+    <span class="logo">O</span>
+    <div><b id="name">Orivoclass Tv</b><small>Watch live</small></div>
   </div>
-  <div class="now"><h2 id="nowTitle"></h2><button class="sm" id="fs">Fullscreen</button></div>
-  <p class="hint">Videos start muted because of browser rules. Tap the speaker icon on the video to turn the sound on.</p>
-</div>
+  <div class="top-r">
+    <span class="clock" id="clock"></span>
+    <span class="live off" id="badge"><i></i><span id="badgeT">OFF AIR</span></span>
+  </div>
+</div></div>
+
+<main class="stage">
+  <div class="tv-frame">
+    <div class="tv" id="tv">
+      <div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span id="offMsg">PLEASE STAND BY · WE WILL BE BACK SHORTLY</span></div>
+    </div>
+  </div>
+
+  <div class="lower">
+    <span class="tag">Now</span>
+    <h2 id="nowTitle">Orivoclass Tv</h2>
+    <button class="sm" id="fs">⛶ Fullscreen</button>
+  </div>
+
+  <div class="ticker">
+    <span class="tag gold">Latest</span>
+    <div class="track"><span id="tickText"></span></div>
+  </div>
+
+  <p class="hint">Video starts muted because of browser rules. Tap the speaker icon on the video to turn the sound on.</p>
+
+  <section id="upnext" hidden>
+    <h3 class="sec">Coming up</h3>
+    <div class="grid" id="grid"></div>
+  </section>
+</main>
+
+<footer>© <span id="year"></span> <span id="foot">Orivoclass Tv</span> · All rights reserved</footer>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { parseLink, cleanState, STATION_NAME } from "./common.js";
+import { parseLink, cleanState } from "./common.js";
 
 const $ = id => document.getElementById(id);
-let shownKey = null;
+let shownKey = null, shownTick = null;
 
 function render(state) {
   const cur = state.current, p = cur ? parseLink(cur.url) : null;
-  $("name").textContent = state.name; $("offName").textContent = state.name; document.title = state.name;
+  $("name").textContent = state.name; $("offName").textContent = state.name; $("foot").textContent = state.name;
+  document.title = state.name + " – Watch Live";
+
   const key = p ? p.src + "|" + (cur.at || 0) : "off";
   if (key !== shownKey) {
     shownKey = key;
@@ -48,9 +77,33 @@ function render(state) {
   $("offair").hidden = !!p;
   $("badge").classList.toggle("off", !p);
   $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
-  $("nowTitle").textContent = p ? (cur.title || p.kind) : "";
+  $("nowTitle").textContent = p ? (cur.title || (p.kind + " programme")) : "We are off air";
+
+  const tick = state.ticker || ("Welcome to " + state.name + " · Stay tuned for more programmes");
+  if (tick !== shownTick) {
+    shownTick = tick;
+    const t = $("tickText"); t.textContent = tick;
+    t.style.animationDuration = Math.max(15, 10 + tick.length * 0.22) + "s";
+  }
+
+  const grid = $("grid"); grid.textContent = "";
+  state.queue.forEach((it, i) => {
+    const pp = parseLink(it.url);
+    const d = document.createElement("div"); d.className = "item";
+    const n = document.createElement("div"); n.className = "n"; n.textContent = i + 1;
+    const w = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = it.title || "Programme " + (i + 1);
+    const s = document.createElement("small"); s.textContent = pp ? pp.kind : "Video";
+    w.append(b, s); d.append(n, w); grid.appendChild(d);
+  });
+  $("upnext").hidden = state.queue.length === 0;
 }
 
+function tickClock() {
+  $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+tickClock(); setInterval(tickClock, 30000);
+$("year").textContent = new Date().getFullYear();
 $("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
 
 render(cleanState(null));
@@ -58,9 +111,9 @@ try {
   const db = getFirestore(initializeApp(firebaseConfig));
   onSnapshot(doc(db, "tv", "state"),
     snap => render(cleanState(snap.exists() ? snap.data() : null)),
-    () => { $("offMsg").textContent = "Connection problem. Please refresh."; });
+    () => { $("offMsg").textContent = "CONNECTION PROBLEM · PLEASE REFRESH"; });
 } catch (e) {
-  $("offMsg").textContent = "Station is not configured yet.";
+  $("offMsg").textContent = "STATION IS NOT CONFIGURED YET";
 }
 </script>
 </body>
