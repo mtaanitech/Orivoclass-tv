@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Orivoclass Tv – Admin</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Orivoclass Tv – Admin</h1>
+    <span><a href="index.html" target="_blank" rel="noopener">View TV</a></span>
+  </header>
+
+  <!-- Login -->
+  <section class="card" id="login">
+    <h3>Admin login</h3>
+    <label for="email">Email</label>
+    <input type="email" id="email" autocomplete="username">
+    <label for="pass">Password</label>
+    <input type="password" id="pass" autocomplete="current-password">
+    <div class="row"><button class="pri" id="signin">Sign in</button></div>
+    <div class="msg" id="loginMsg"></div>
+  </section>
+
+  <!-- Control panel -->
+  <div id="panel" hidden>
+    <div class="tv" id="tv"><div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span>OFF AIR</span></div></div>
+    <div class="now"><h2 id="nowTitle"></h2><span class="live off" id="badge"><i></i><span id="badgeT">OFF AIR</span></span></div>
+
+    <section class="card">
+      <h3>Put a video on air</h3>
+      <label for="url">YouTube or Facebook link</label>
+      <input type="url" id="url" placeholder="https://www.youtube.com/watch?v=… or https://www.facebook.com/…/videos/…" autocomplete="off">
+      <label for="title">Programme title (optional)</label>
+      <input type="text" id="title" placeholder="e.g. Evening News">
+      <div class="row">
+        <button class="pri" id="go">Go live now</button>
+        <button id="add">Add to playlist</button>
+        <button class="dng" id="stop">Turn TV off</button>
+      </div>
+      <div class="msg" id="msg"></div>
+    </section>
+
+    <section class="card">
+      <h3>Playlist</h3>
+      <ul id="queue"></ul>
+      <div class="empty" id="qEmpty">No saved programmes yet.</div>
+    </section>
+
+    <section class="card">
+      <h3>Station</h3>
+      <label for="sname">Station name</label>
+      <input type="text" id="sname" maxlength="60">
+      <div class="row"><button class="dng" id="signout">Sign out</button></div>
+    </section>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { firebaseConfig } from "./firebase-config.js";
+import { parseLink, cleanState } from "./common.js";
+
+const $ = id => document.getElementById(id);
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app), auth = getAuth(app);
+const ref = doc(db, "tv", "state");
+let state = cleanState(null), shownKey = null, unsub = null, chain = Promise.resolve();
+
+function note(text, err) { const m = $("msg"); m.textContent = text; m.className = "msg" + (err ? " err" : ""); }
+
+function save() {
+  const data = JSON.parse(JSON.stringify(state));
+  chain = chain.then(() => setDoc(ref, data)).then(() => note("Saved ✓"))
+    .catch(e => note("Could not save: " + (e.code === "permission-denied" ? "this account is not the admin." : e.message), true));
+}
+
+function air(url, title) {
+  if (!parseLink(url)) { note("That link is not supported. Use a YouTube or Facebook video link.", true); return; }
+  state.current = { url: url.trim(), title: (title || "").trim(), at: Date.now() };
+  render(); save();
+}
+
+function render() {
+  const cur = state.current, p = cur ? parseLink(cur.url) : null;
+  $("offName").textContent = state.name;
+  const key = p ? p.src + "|" + (cur.at || 0) : "off";
+  if (key !== shownKey) {
+    shownKey = key;
+    $("tv").querySelectorAll("iframe").forEach(f => f.remove());
+    if (p) {
+      const f = document.createElement("iframe");
+      f.src = p.src; f.title = state.name;
+      f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.allowFullscreen = true;
+      $("tv").appendChild(f);
+    }
+  }
+  $("offair").hidden = !!p;
+  $("badge").classList.toggle("off", !p);
+  $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
+  $("nowTitle").textContent = p ? (cur.title || p.kind) : "";
+  if (document.activeElement !== $("sname")) $("sname").value = state.name;
+
+  const q = $("queue"); q.textContent = "";
+  state.queue.forEach((it, i) => {
+    const li = document.createElement("li");
+    const t = document.createElement("div"); t.className = "t";
+    const b = document.createElement("b"); b.textContent = it.title || "Programme " + (i + 1);
+    const s = document.createElement("small"); s.textContent = it.url;
+    t.append(b, s);
+    const bt = document.createElement("div"); bt.className = "b";
+    const play = document.createElement("button"); play.className = "sm pri"; play.textContent = "Play";
+    play.onclick = () => air(it.url, it.title);
+    const del = document.createElement("button"); del.className = "sm dng"; del.textContent = "Delete";
+    del.onclick = () => { state.queue = state.queue.filter((_, j) => j !== i); render(); save(); };
+    bt.append(play, del); li.append(t, bt); q.appendChild(li);
+  });
+  $("qEmpty").hidden = state.queue.length > 0;
+}
+
+$("go").onclick = () => air($("url").value, $("title").value);
+$("add").onclick = () => {
+  const url = $("url").value.trim();
+  if (!parseLink(url)) { note("That link is not supported. Use a YouTube or Facebook video link.", true); return; }
+  state.queue = state.queue.concat([{ url, title: $("title").value.trim() }]).slice(-30);
+  $("url").value = ""; $("title").value = ""; render(); save();
+};
+$("stop").onclick = () => { state.current = null; render(); save(); };
+$("sname").onchange = () => { state.name = $("sname").value.trim() || "Orivoclass Tv"; render(); save(); };
+
+$("signin").onclick = async () => {
+  $("loginMsg").textContent = ""; $("loginMsg").className = "msg";
+  try { await signInWithEmailAndPassword(auth, $("email").value.trim(), $("pass").value); }
+  catch (e) { $("loginMsg").textContent = "Login failed. Check your email and password."; $("loginMsg").className = "msg err"; }
+};
+$("pass").addEventListener("keydown", e => { if (e.key === "Enter") $("signin").click(); });
+$("signout").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, user => {
+  $("login").hidden = !!user; $("panel").hidden = !user;
+  if (unsub) { unsub(); unsub = null; }
+  if (user) {
+    unsub = onSnapshot(ref, snap => { state = cleanState(snap.exists() ? snap.data() : null); render(); },
+      () => note("Could not read the station data.", true));
+  }
+});
+</script>
+</body>
+</html>
