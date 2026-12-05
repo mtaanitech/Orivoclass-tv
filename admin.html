@@ -8,13 +8,12 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="wrap">
-  <header>
+<div class="stage">
+  <div class="admin-h">
     <h1>ORIVOCLASS TV · ADMIN</h1>
-    <span><a href="index.html" target="_blank" rel="noopener">View TV</a></span>
-  </header>
+    <a href="index.html" target="_blank" rel="noopener">Open public TV ↗</a>
+  </div>
 
-  <!-- Login -->
   <section class="card" id="login">
     <h3>Admin login</h3>
     <label for="email">Email</label>
@@ -25,17 +24,27 @@
     <div class="msg" id="loginMsg"></div>
   </section>
 
-  <!-- Control panel -->
   <div id="panel" hidden>
-    <div class="tv" id="tv"><div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span>OFF AIR</span></div></div>
-    <div class="now"><h2 id="nowTitle"></h2><span class="live off" id="badge"><i></i><span id="badgeT">OFF AIR</span></span></div>
+    <div class="tv-frame">
+      <div class="tv" id="tv">
+        <div class="yt"></div>
+        <div class="fb"></div>
+        <div class="shield"></div>
+        <div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span>OFF AIR</span></div>
+      </div>
+    </div>
+    <div class="lower">
+      <span class="tag">Now</span>
+      <h2 id="nowTitle">We are off air</h2>
+      <span class="live off" id="badge"><i></i><span id="badgeT">OFF AIR</span></span>
+    </div>
 
     <section class="card">
       <h3>Put a video on air</h3>
       <label for="url">YouTube or Facebook link</label>
-      <input type="url" id="url" placeholder="https://www.youtube.com/watch?v=… or https://www.facebook.com/…/videos/…" autocomplete="off">
-      <label for="title">Programme title (optional)</label>
-      <input type="text" id="title" placeholder="e.g. Evening News">
+      <input type="url" id="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off">
+      <label for="title">Programme title (fills automatically for YouTube)</label>
+      <input type="text" id="title" autocomplete="off">
       <div class="row">
         <button class="pri" id="go">Go live now</button>
         <button id="add">Add to playlist</button>
@@ -46,16 +55,17 @@
 
     <section class="card">
       <h3>Playlist</h3>
+      <p class="hint">Programmes play one after another. When the list ends, it starts again from the first one. A single programme repeats non-stop.</p>
       <ul id="queue"></ul>
-      <div class="empty" id="qEmpty">No saved programmes yet.</div>
+      <div class="empty" id="qEmpty">No programmes yet.</div>
     </section>
 
     <section class="card">
       <h3>Station</h3>
       <label for="sname">Station name</label>
       <input type="text" id="sname" maxlength="60">
-      <label for="ticker">Scrolling news ticker text (shown under the TV)</label>
-      <input type="text" id="ticker" maxlength="300" placeholder="e.g. Welcome to Orivoclass Tv · Today: Evening News at 8PM">
+      <label for="ticker">Ticker text (scrolls under the TV)</label>
+      <input type="text" id="ticker" maxlength="300" placeholder="e.g. Evening News at 8PM · Stay tuned">
       <div class="row"><button class="dng" id="signout">Sign out</button></div>
     </section>
   </div>
@@ -67,76 +77,106 @@ import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/f
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { parseLink, cleanState } from "./common.js";
+import { createTV } from "./tv-player.js";
 
 const $ = id => document.getElementById(id);
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app), auth = getAuth(app);
 const ref = doc(db, "tv", "state");
-let state = cleanState(null), shownKey = null, unsub = null, chain = Promise.resolve();
+
+let state = cleanState(null), unsub = null, tv = null;
 
 function note(text, err) { const m = $("msg"); m.textContent = text; m.className = "msg" + (err ? " err" : ""); }
 
 function save() {
   const data = JSON.parse(JSON.stringify(state));
-  chain = chain.then(() => setDoc(ref, data)).then(() => note("Saved ✓"))
+  setDoc(ref, data).then(() => note("Saved ✓"))
     .catch(e => note("Could not save: " + (e.code === "permission-denied" ? "this account is not the admin." : e.message), true));
 }
 
-function air(url, title) {
-  if (!parseLink(url)) { note("That link is not supported. Use a YouTube or Facebook video link.", true); return; }
-  state.current = { url: url.trim(), title: (title || "").trim(), at: Date.now() };
+function playAt(i) {
+  state.index = i; state.startedAt = Date.now(); state.playing = true;
+  render(); save();
+}
+
+function removeAt(i) {
+  const wasOn = state.playing && i === state.index;
+  state.playlist = state.playlist.filter((_, j) => j !== i);
+  if (state.playlist.length === 0) { state.playing = false; state.index = 0; }
+  else if (i < state.index) state.index -= 1;
+  else if (i === state.index) {
+    state.index = Math.min(i, state.playlist.length - 1);
+    if (wasOn) state.startedAt = Date.now();
+  }
   render(); save();
 }
 
 function render() {
-  const cur = state.current, p = cur ? parseLink(cur.url) : null;
+  const item = state.playlist[state.index];
+  const p = state.playing && item ? parseLink(item.url) : null;
   $("offName").textContent = state.name;
-  const key = p ? p.src + "|" + (cur.at || 0) : "off";
-  if (key !== shownKey) {
-    shownKey = key;
-    $("tv").querySelectorAll("iframe").forEach(f => f.remove());
-    if (p) {
-      const f = document.createElement("iframe");
-      f.src = p.src; f.title = state.name;
-      f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.allowFullscreen = true;
-      $("tv").appendChild(f);
-    }
-  }
-  $("offair").hidden = !!p;
   $("badge").classList.toggle("off", !p);
   $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
-  $("nowTitle").textContent = p ? (cur.title || p.kind) : "";
+  $("nowTitle").textContent = p ? (item.title || "Now showing") : "We are off air";
   if (document.activeElement !== $("sname")) $("sname").value = state.name;
-  if (document.activeElement !== $("ticker")) $("ticker").value = state.ticker || "";
+  if (document.activeElement !== $("ticker")) $("ticker").value = state.ticker;
 
   const q = $("queue"); q.textContent = "";
-  state.queue.forEach((it, i) => {
+  state.playlist.forEach((it, i) => {
+    const on = state.playing && i === state.index;
     const li = document.createElement("li");
+    if (on) li.className = "on";
     const t = document.createElement("div"); t.className = "t";
-    const b = document.createElement("b"); b.textContent = it.title || "Programme " + (i + 1);
+    const b = document.createElement("b"); b.textContent = (on ? "▶ ON AIR · " : "") + (it.title || "Programme " + (i + 1));
     const s = document.createElement("small"); s.textContent = it.url;
     t.append(b, s);
     const bt = document.createElement("div"); bt.className = "b";
     const play = document.createElement("button"); play.className = "sm pri"; play.textContent = "Play";
-    play.onclick = () => air(it.url, it.title);
+    play.onclick = () => playAt(i);
     const del = document.createElement("button"); del.className = "sm dng"; del.textContent = "Delete";
-    del.onclick = () => { state.queue = state.queue.filter((_, j) => j !== i); render(); save(); };
+    del.onclick = () => removeAt(i);
     bt.append(play, del); li.append(t, bt); q.appendChild(li);
   });
-  $("qEmpty").hidden = state.queue.length > 0;
+  $("qEmpty").hidden = state.playlist.length > 0;
+
+  if (tv) tv.update(state);
 }
 
-$("go").onclick = () => air($("url").value, $("title").value);
+// Fills the title automatically from the YouTube link. Typing in the title box stops auto-filling.
+let fillTimer = null;
+async function fillTitle() {
+  const url = $("url").value.trim(), p = parseLink(url);
+  if (!p || p.kind !== "youtube" || $("title").value.trim()) return;
+  try {
+    const r = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(url));
+    if (!r.ok) return;
+    const j = await r.json();
+    if (j.title && !$("title").value.trim()) { $("title").value = j.title; $("title").dataset.auto = "1"; }
+  } catch (e) { /* leave title empty */ }
+}
+$("url").addEventListener("input", () => {
+  if ($("title").dataset.auto === "1") { $("title").value = ""; $("title").dataset.auto = "0"; }
+  clearTimeout(fillTimer); fillTimer = setTimeout(fillTitle, 700);
+});
+$("title").addEventListener("input", () => { $("title").dataset.auto = "0"; });
+
+function clearForm() { $("url").value = ""; $("title").value = ""; $("title").dataset.auto = "0"; }
+
+$("go").onclick = () => {
+  const url = $("url").value.trim();
+  if (!parseLink(url)) { note("That link is not supported. Use a YouTube or Facebook video link.", true); return; }
+  state.playlist = [{ url, title: $("title").value.trim() || "Programme" }, ...state.playlist];
+  clearForm(); playAt(0);
+};
 $("add").onclick = () => {
   const url = $("url").value.trim();
   if (!parseLink(url)) { note("That link is not supported. Use a YouTube or Facebook video link.", true); return; }
-  state.queue = state.queue.concat([{ url, title: $("title").value.trim() }]).slice(-30);
-  $("url").value = ""; $("title").value = ""; render(); save();
+  state.playlist = [...state.playlist, { url, title: $("title").value.trim() || "Programme " + (state.playlist.length + 1) }].slice(-40);
+  clearForm(); render(); save();
 };
-$("stop").onclick = () => { state.current = null; render(); save(); };
+$("stop").onclick = () => { state.playing = false; render(); save(); };
 $("sname").onchange = () => { state.name = $("sname").value.trim() || "Orivoclass Tv"; render(); save(); };
-
-$("ticker").onchange = () => { state.ticker = $("ticker").value.trim(); save(); };
+$("ticker").onchange = () => { state.ticker = $("ticker").value.trim(); render(); save(); };
 
 $("signin").onclick = async () => {
   $("loginMsg").textContent = ""; $("loginMsg").className = "msg";
@@ -150,7 +190,9 @@ onAuthStateChanged(auth, user => {
   $("login").hidden = !!user; $("panel").hidden = !user;
   if (unsub) { unsub(); unsub = null; }
   if (user) {
-    unsub = onSnapshot(ref, snap => { state = cleanState(snap.exists() ? snap.data() : null); render(); },
+    if (!tv) { tv = createTV({ root: $("tv"), offEl: $("offair"), db, ref, muted: true }); tv.start(); }
+    unsub = onSnapshot(ref,
+      snap => { state = cleanState(snap.exists() ? snap.data() : null); render(); },
       () => note("Could not read the station data.", true));
   }
 });
