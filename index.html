@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orivoclass Tv</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="name">Orivoclass Tv</h1>
+    <span class="live off" id="badge"><i></i><span id="badgeT">OFF AIR</span></span>
+  </header>
+
+  <div class="tv" id="tv">
+    <div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span id="offMsg">We will be back shortly…</span></div>
+  </div>
+  <div class="now"><h2 id="nowTitle"></h2><button class="sm" id="fs">Fullscreen</button></div>
+  <p class="hint">Videos start muted because of browser rules. Tap the speaker icon on the video to turn the sound on.</p>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+import { parseLink, cleanState, STATION_NAME } from "./common.js";
+
+const $ = id => document.getElementById(id);
+let shownKey = null;
+
+function render(state) {
+  const cur = state.current, p = cur ? parseLink(cur.url) : null;
+  $("name").textContent = state.name; $("offName").textContent = state.name; document.title = state.name;
+  const key = p ? p.src + "|" + (cur.at || 0) : "off";
+  if (key !== shownKey) {
+    shownKey = key;
+    $("tv").querySelectorAll("iframe").forEach(f => f.remove());
+    if (p) {
+      const f = document.createElement("iframe");
+      f.src = p.src; f.title = cur.title || state.name;
+      f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+      f.allowFullscreen = true;
+      f.referrerPolicy = "strict-origin-when-cross-origin";
+      $("tv").appendChild(f);
+    }
+  }
+  $("offair").hidden = !!p;
+  $("badge").classList.toggle("off", !p);
+  $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
+  $("nowTitle").textContent = p ? (cur.title || p.kind) : "";
+}
+
+$("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
+
+render(cleanState(null));
+try {
+  const db = getFirestore(initializeApp(firebaseConfig));
+  onSnapshot(doc(db, "tv", "state"),
+    snap => render(cleanState(snap.exists() ? snap.data() : null)),
+    () => { $("offMsg").textContent = "Connection problem. Please refresh."; });
+} catch (e) {
+  $("offMsg").textContent = "Station is not configured yet.";
+}
+</script>
+</body>
+</html>
