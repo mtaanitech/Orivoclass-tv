@@ -108,13 +108,15 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
     });
   }
 
-  // Keeps every viewer on the same second. Pauses are undone, and drift over 3 seconds is corrected.
+  // Keeps every viewer on the same second. If anyone seeks, pauses or drifts, it snaps back within half a second.
   setInterval(() => {
     if (!player || !ready || !cur || !last || !last.playing) return;
     const st = player.getPlayerState(), exp = elapsed(cur);
-    if (st === 2 || st === 5 || st === -1) { player.seekTo(exp, true); player.playVideo(); }
-    else if (st === 1 && Math.abs(player.getCurrentTime() - exp) > 3) player.seekTo(exp, true);
-  }, 1000);
+    if (st === 2 || st === 5 || st === -1) { player.seekTo(exp, true); player.playVideo(); return; }
+    if (st === 1 || st === 3) {
+      if (Math.abs(player.getCurrentTime() - exp) > 1.5) player.seekTo(exp, true);
+    }
+  }, 500);
 
   return {
     start() {
