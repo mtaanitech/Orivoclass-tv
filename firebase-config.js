@@ -1,7 +1,9 @@
-// Paste your Firebase web app config here (Firebase Console > Project settings > Your apps > Web app).
+// Firebase web app config for Orivoclass Tv
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyBj8eNIX_ETKpuFjl-iBvx2-jaRjH3eX_s",
+  authDomain: "orivoclass-tv.firebaseapp.com",
+  projectId: "orivoclass-tv",
+  storageBucket: "orivoclass-tv.firebasestorage.app",
+  messagingSenderId: "944840261187",
+  appId: "1:944840261187:web:a85a35d298c9595a459ef6"
 };
