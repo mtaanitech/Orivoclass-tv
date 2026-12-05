@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="topbar"><div class="bar-in">
+<header class="topbar"><div class="bar-in">
   <div class="brand">
     <span class="logo">O</span>
     <div><b id="name">Orivoclass Tv</b><small>Watch live</small></div>
@@ -17,27 +17,29 @@
     <span class="clock" id="clock"></span>
     <span class="live off" id="badge"><i></i><span id="badgeT">OFF AIR</span></span>
   </div>
-</div></div>
+</div></header>
 
 <main class="stage">
   <div class="tv-frame">
     <div class="tv" id="tv">
+      <div class="yt"></div>
+      <div class="fb"></div>
+      <div class="shield"></div>
       <div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span id="offMsg">PLEASE STAND BY · WE WILL BE BACK SHORTLY</span></div>
+      <button class="gate" id="gate" type="button"><span class="play">▶</span><b>BOFYA KUANZA TV</b></button>
     </div>
   </div>
 
   <div class="lower">
     <span class="tag">Now</span>
-    <h2 id="nowTitle">Orivoclass Tv</h2>
-    <button class="sm" id="fs">⛶ Fullscreen</button>
+    <h2 id="nowTitle">We are off air</h2>
+    <button class="sm" id="fs" type="button">⛶ Fullscreen</button>
   </div>
 
   <div class="ticker">
     <span class="tag gold">Latest</span>
     <div class="track"><span id="tickText"></span></div>
   </div>
-
-  <p class="hint">Video starts muted because of browser rules. Tap the speaker icon on the video to turn the sound on.</p>
 
   <section id="upnext" hidden>
     <h3 class="sec">Coming up</h3>
@@ -52,51 +54,50 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { parseLink, cleanState } from "./common.js";
+import { createTV } from "./tv-player.js";
 
 const $ = id => document.getElementById(id);
-let shownKey = null, shownTick = null;
 
-function render(state) {
-  const cur = state.current, p = cur ? parseLink(cur.url) : null;
-  $("name").textContent = state.name; $("offName").textContent = state.name; $("foot").textContent = state.name;
-  document.title = state.name + " – Watch Live";
+const db = getFirestore(initializeApp(firebaseConfig));
+const ref = doc(db, "tv", "state");
 
-  const key = p ? p.src + "|" + (cur.at || 0) : "off";
-  if (key !== shownKey) {
-    shownKey = key;
-    $("tv").querySelectorAll("iframe").forEach(f => f.remove());
-    if (p) {
-      const f = document.createElement("iframe");
-      f.src = p.src; f.title = cur.title || state.name;
-      f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-      f.allowFullscreen = true;
-      f.referrerPolicy = "strict-origin-when-cross-origin";
-      $("tv").appendChild(f);
-    }
-  }
-  $("offair").hidden = !!p;
+const tv = createTV({ root: $("tv"), offEl: $("offair"), db, ref, muted: false });
+
+$("gate").onclick = () => { $("gate").hidden = true; tv.start(); };
+$("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
+
+function render(s) {
+  const item = s.playlist[s.index];
+  const p = s.playing && item ? parseLink(item.url) : null;
+
+  $("name").textContent = s.name; $("offName").textContent = s.name; $("foot").textContent = s.name;
+  document.title = s.name + " – Watch Live";
+
   $("badge").classList.toggle("off", !p);
   $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
-  $("nowTitle").textContent = p ? (cur.title || (p.kind + " programme")) : "We are off air";
+  $("nowTitle").textContent = p ? (item.title || "Now showing") : "We are off air";
 
-  const tick = state.ticker || ("Welcome to " + state.name + " · Stay tuned for more programmes");
-  if (tick !== shownTick) {
-    shownTick = tick;
-    const t = $("tickText"); t.textContent = tick;
+  const tick = s.ticker || ("Welcome to " + s.name + " · Stay tuned");
+  const t = $("tickText");
+  if (t.textContent !== tick) {
+    t.textContent = tick;
     t.style.animationDuration = Math.max(15, 10 + tick.length * 0.22) + "s";
   }
 
+  const next = s.playing ? s.playlist.slice(s.index + 1) : s.playlist;
   const grid = $("grid"); grid.textContent = "";
-  state.queue.forEach((it, i) => {
+  next.forEach((it, i) => {
     const pp = parseLink(it.url);
     const d = document.createElement("div"); d.className = "item";
     const n = document.createElement("div"); n.className = "n"; n.textContent = i + 1;
     const w = document.createElement("div");
-    const b = document.createElement("b"); b.textContent = it.title || "Programme " + (i + 1);
-    const s = document.createElement("small"); s.textContent = pp ? pp.kind : "Video";
-    w.append(b, s); d.append(n, w); grid.appendChild(d);
+    const b = document.createElement("b"); b.textContent = it.title || "Programme";
+    const sm = document.createElement("small"); sm.textContent = pp && pp.kind === "facebook" ? "Facebook" : "YouTube";
+    w.append(b, sm); d.append(n, w); grid.appendChild(d);
   });
-  $("upnext").hidden = state.queue.length === 0;
+  $("upnext").hidden = next.length === 0;
+
+  tv.update(s);
 }
 
 function tickClock() {
@@ -104,12 +105,10 @@ function tickClock() {
 }
 tickClock(); setInterval(tickClock, 30000);
 $("year").textContent = new Date().getFullYear();
-$("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
 
 render(cleanState(null));
 try {
-  const db = getFirestore(initializeApp(firebaseConfig));
-  onSnapshot(doc(db, "tv", "state"),
+  onSnapshot(ref,
     snap => render(cleanState(snap.exists() ? snap.data() : null)),
     () => { $("offMsg").textContent = "CONNECTION PROBLEM · PLEASE REFRESH"; });
 } catch (e) {
