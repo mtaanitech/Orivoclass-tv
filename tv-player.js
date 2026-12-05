@@ -35,6 +35,7 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
   const fbWrap = root.querySelector(".fb");
   const shield = root.querySelector(".shield");
   let started = false, player = null, ready = false, cur = null, last = null, fbKey = "";
+  let lastSeek = 0, stuck = 0, fallbackMuted = false;
 
   function showOff() {
     offEl.hidden = false;
@@ -78,6 +79,7 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
 
   function load() {
     if (!player || !ready || !cur) return;
+    stuck = 0;
     player.loadVideoById({ videoId: cur.videoId, startSeconds: elapsed(cur) });
   }
 
@@ -108,15 +110,35 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
     });
   }
 
-  // Keeps every viewer on the same second. If anyone seeks, pauses or drifts, it snaps back within half a second.
+  // Seeks are rate limited to one every 3 seconds, and never happen while the video is buffering.
+  // Seeking during buffering restarts the download, which is what made the video freeze after a second.
+  function seekTo(t) {
+    const n = Date.now();
+    if (n - lastSeek < 3000) return;
+    lastSeek = n;
+    player.seekTo(t, true);
+  }
+
   setInterval(() => {
     if (!player || !ready || !cur || !last || !last.playing) return;
-    const st = player.getPlayerState(), exp = elapsed(cur);
-    if (st === 2 || st === 5 || st === -1) { player.seekTo(exp, true); player.playVideo(); return; }
-    if (st === 1 || st === 3) {
-      if (Math.abs(player.getCurrentTime() - exp) > 1.5) player.seekTo(exp, true);
+    const st = player.getPlayerState();
+    if (st === 0 || st === 3) return;          // ended (advance handles it) or buffering (leave it alone)
+    const exp = elapsed(cur);
+
+    if (st === 1) {
+      stuck = 0;
+      if (fallbackMuted && !muted) { player.unMute(); fallbackMuted = false; }
+      if (Math.abs(player.getCurrentTime() - exp) > 3) seekTo(exp);
+      return;
     }
-  }, 500);
+
+    // Paused, cued or not started: bring it back to the right moment and play.
+    if (Math.abs(player.getCurrentTime() - exp) > 3) seekTo(exp);
+    player.playVideo();
+    stuck++;
+    // If the browser refuses to play with sound, start it muted so the programme never stops.
+    if (stuck === 4 && !muted) { player.mute(); fallbackMuted = true; }
+  }, 1000);
 
   return {
     start() {
