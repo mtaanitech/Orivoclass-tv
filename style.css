@@ -97,3 +97,21 @@ li .b{display:flex;gap:6px;flex-shrink:0}
   .gate .play{width:64px;height:64px;font-size:1.5rem}
 }
 @media(prefers-reduced-motion:reduce){.track span{animation:none;padding-left:0;white-space:normal}.live i{animation:none}}
+
+
+/* ---- Refinements: compact title bar, cleaner borders, bigger TV on phones ---- */
+.lower{padding:9px 12px;border:1px solid var(--line);border-left:4px solid var(--gold);background:linear-gradient(90deg,#101a3a,#0b1a45);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.now-txt{flex:1;min-width:0;overflow:hidden;white-space:nowrap}
+.marq{display:inline-block;font-weight:800;font-size:clamp(.95rem,2.4vw,1.25rem);letter-spacing:.02em;text-transform:uppercase;color:#fff;padding-right:40px}
+.marq.long{padding-left:100%;animation:scroll 16s linear infinite}
+.fsbtn{flex:none;width:40px;height:40px;padding:0;font-size:1.1rem;display:grid;place-items:center;border-radius:10px}
+.tv-frame{background:linear-gradient(135deg,var(--red),var(--gold));padding:3px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.ticker{border-color:rgba(255,196,0,.35)}
+@media(max-width:560px){
+  .stage{padding:0 0 14px}
+  .tv-frame{padding:0;border-radius:0;background:#000;box-shadow:none}
+  .tv{border-radius:0}
+  .lower,.ticker{margin:12px 10px 0}
+  .sec{margin:22px 12px 10px}
+  .grid{padding:0 10px}
+}
