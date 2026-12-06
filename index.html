@@ -73,14 +73,17 @@ let current = cleanState(null);
 
 // NEXT appears only during the last 30 seconds of the programme on air
 const tv = createTV({
-  root: $("tv"), offEl: $("offair"), db, ref, muted: false,
+  root: $("tv"), offEl: $("offair"), db, ref, muted: true,
   onRemaining: rem => {
     const show = rem !== null && rem <= 30 && current.playing && current.playlist.length > 0;
     $("next").classList.toggle("on", show);
   }
 });
 
-$("gate").onclick = () => { $("gate").hidden = true; tv.start(); };
+// Plays straight away (muted, as browsers require). The first tap anywhere turns the sound on. No button needed.
+$("gate").hidden = true;
+tv.start();
+document.addEventListener("pointerdown", () => tv.unmute());
 $("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
 
 // Scrolling lines: a short line stays still. A long line loops without any blank gap, at a steady speed (60px per second).
