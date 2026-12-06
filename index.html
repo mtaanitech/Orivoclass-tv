@@ -14,7 +14,7 @@
     <div><b id="name">Orivoclass Tv</b><small>Watch live</small></div>
   </div>
   <div class="top-r">
-    <span class="clock" id="clock"></span>
+    <span class="clock" id="clockTop"></span>
     <span class="live off" id="badge"><i></i><span id="badgeT">OFF AIR</span></span>
   </div>
 </div></header>
@@ -27,8 +27,7 @@
       <div class="shield"></div>
       <div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span id="offMsg">PLEASE STAND BY · WE WILL BE BACK SHORTLY</span></div>
 
-      <!-- Lower third shown over the picture, like a real TV channel -->
-      <div class="lt" id="lt" hidden>
+      <div class="lt" id="lt">
         <span class="lt-now">NOW</span>
         <div class="lt-title"><span id="nowTitle">We are off air</span></div>
       </div>
@@ -43,14 +42,17 @@
       <span class="tag gold">Latest</span>
       <div class="track"><span id="tickText"></span></div>
     </div>
-    <div class="next">
+    <div class="next" id="next">
       <span class="tag">Next</span>
       <span id="nextTitle">—</span>
     </div>
   </div>
 </main>
 
-<footer>© <span id="year"></span> <span id="foot">Orivoclass Tv</span> · All rights reserved</footer>
+<div class="foot-row">
+  <span>© <span id="year"></span> <span id="foot">Orivoclass Tv</span> · All rights reserved</span>
+  <span class="clockbox" id="clock"></span>
+</div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -64,7 +66,16 @@ const $ = id => document.getElementById(id);
 const db = getFirestore(initializeApp(firebaseConfig));
 const ref = doc(db, "tv", "state");
 
-const tv = createTV({ root: $("tv"), offEl: $("offair"), db, ref, muted: false });
+let current = cleanState(null);
+
+// Shows NEXT only during the last 30 seconds of the current programme
+const tv = createTV({
+  root: $("tv"), offEl: $("offair"), db, ref, muted: false,
+  onRemaining: rem => {
+    const show = rem !== null && rem <= 30 && current.playlist.length > 0 && current.playing;
+    $("next").classList.toggle("on", show);
+  }
+});
 
 $("gate").onclick = () => { $("gate").hidden = true; tv.start(); };
 $("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
@@ -76,6 +87,7 @@ function fit(el) {
 }
 
 function render(s) {
+  current = s;
   const item = s.playlist[s.index];
   const p = s.playing && item ? parseLink(item.url) : null;
 
@@ -85,12 +97,13 @@ function render(s) {
   $("badge").classList.toggle("off", !p);
   $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
 
-  $("lt").hidden = !p;
+  $("lt").classList.toggle("on", !!p);
   $("nowTitle").textContent = p ? (item.title || "Now showing") : "We are off air";
   fit($("nowTitle"));
 
   const nx = s.playlist.length > 1 ? s.playlist[(s.index + 1) % s.playlist.length] : null;
-  $("nextTitle").textContent = !s.playing ? "—" : nx ? (nx.title || "Next programme") : (p ? "Repeats" : "—");
+  $("nextTitle").textContent = nx ? (nx.title || "Next programme") : "Repeats";
+  if (!p) $("next").classList.remove("on");
 
   const tick = s.ticker || ("Welcome to " + s.name + " · Stay tuned");
   const t = $("tickText");
@@ -103,9 +116,10 @@ function render(s) {
 }
 
 function tickClock() {
-  $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const txt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  $("clock").textContent = txt; $("clockTop").textContent = txt;
 }
-tickClock(); setInterval(tickClock, 30000);
+tickClock(); setInterval(tickClock, 15000);
 $("year").textContent = new Date().getFullYear();
 
 render(cleanState(null));
