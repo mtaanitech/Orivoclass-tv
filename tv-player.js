@@ -108,7 +108,6 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
   // Joining late: go straight to the programme that is on air now, without replaying the ones that were missed.
   function syncToSchedule(s) {
     if (joinedOnce) return false;
-    joinedOnce = true;
     const withLengths = {
       ...s,
       playlist: s.playlist.map(x => {
@@ -117,7 +116,8 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
       })
     };
     const t = locate(withLengths);
-    if (!t) return false;
+    if (!t) return false;          // lengths not all known yet: try again on the next update
+    joinedOnce = true;
     if (t.index === s.index && Math.abs(t.startedAt - s.startedAt) <= 3000) return false;
     moveTo(db, ref, { index: s.index, startedAt: s.startedAt }, t);
     return true;
@@ -127,17 +127,16 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
     last = s;
     if (!started) return;
 
-    // First visit: learn lengths before showing anything, so we never replay old programmes
-    if (s.playing && !joinedOnce && !probeTried) {
-      if (probing) return;
+    // Learn lengths in the background, then join the programme that is on air. Playback starts right away.
+    if (s.playing && !joinedOnce && !probeTried && !probing) {
       const need = [...new Set(s.playlist.map(x => parseLink(x.url))
         .filter(p => p && p.kind === "youtube").map(p => p.videoId))].filter(id => !(durs[id] > 0));
       if (need.length) {
         probing = true;
         learnLengths(need).then(() => { probing = false; probeTried = true; apply(last); });
-        return;
+      } else {
+        probeTried = true;
       }
-      probeTried = true;
     }
 
     if (s.playing && syncToSchedule(s)) return;
