@@ -22,11 +22,16 @@ export function parseLink(raw) {
 }
 
 // Converts the Firestore document into a clean, safe state object.
+// dur = length of each programme in seconds (0 means not known yet).
 export function cleanState(d) {
   d = d || {};
   const playlist = Array.isArray(d.playlist)
     ? d.playlist.filter(x => x && typeof x.url === "string" && parseLink(x.url))
-        .map(x => ({ url: x.url, title: typeof x.title === "string" ? x.title : "" }))
+        .map(x => ({
+          url: x.url,
+          title: typeof x.title === "string" ? x.title : "",
+          dur: typeof x.dur === "number" && x.dur > 0 ? x.dur : 0
+        }))
     : [];
   const index = Number.isInteger(d.index) && d.index >= 0 && d.index < playlist.length ? d.index : 0;
   return {
