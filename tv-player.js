@@ -73,10 +73,13 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
   }
 
   // Joining late: go straight to the programme that is on air, without replaying the ones that were missed.
+  let joinedOnce = false;
   function syncToSchedule(s) {
+    if (joinedOnce) return false;
     const t = locate(s);
     if (!t) return false;
     if (t.index === s.index && Math.abs(t.startedAt - s.startedAt) <= 3000) return false;
+    joinedOnce = true;
     moveTo(db, ref, { index: s.index, startedAt: s.startedAt }, t);
     return true;
   }
@@ -153,7 +156,8 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
         },
         onStateChange: e => {
           // Playing, but we are later than the programme's length (came back late): go to the right second, not to 0:00
-          if (e.data === 1 && cur) {
+          if (e.data === 1 && cur && !cur.fixed) {
+            cur.fixed = true;
             const d = player.getDuration();
             if (d > 0 && elapsed(cur) > d + 2) player.seekTo(elapsed(cur) % d, true);
           }
