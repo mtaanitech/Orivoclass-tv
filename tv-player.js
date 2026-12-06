@@ -261,6 +261,9 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
     unmute() {
       if (player && ready) { try { player.unMute(); } catch (e) {} }
     },
+    isMuted() {
+      return !(player && ready) || player.isMuted();
+    },
     update: apply
   };
 }
