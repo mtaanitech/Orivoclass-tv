@@ -127,3 +127,13 @@ li .b{display:flex;gap:6px;flex-shrink:0}
   .info .lower{padding:14px 12px}
   .info .ticker{padding:0}
 }
+
+
+/* ---- Round 3: NOW and LATEST as solid red boxes, white text, no dimming ---- */
+.info{background:var(--red);border:0;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.info .lower{background:var(--red);border:0;border-bottom:1px solid rgba(255,255,255,.25);color:#fff}
+.info .lower .tag,.info .ticker .tag{background:rgba(0,0,0,.28);color:#fff;border:1px solid rgba(255,255,255,.35)}
+.info .marq{color:#fff}
+.info .fsbtn{background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.35);color:#fff}
+.info .ticker{background:var(--red);border:0;border-radius:0}
+.info .track span{color:#fff}
