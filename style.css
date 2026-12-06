@@ -158,3 +158,13 @@ li .b{display:flex;gap:6px;flex-shrink:0}
   .tv{border-radius:0}
   .info{margin:0}
 }
+
+/* ---- Round 5: fixed picture size, lower third always visible, NEXT in last 30s, clock bottom-right ---- */
+.tv{height:auto!important;aspect-ratio:16/9!important;background:#000}
+.lt{display:none;position:absolute;left:0;right:0;bottom:0;z-index:4;align-items:stretch;background:var(--red);color:#fff;box-shadow:0 -6px 20px rgba(0,0,0,.45)}
+.lt.on{display:flex}
+.next{display:none;align-items:center;gap:10px;padding:10px 12px;background:#b8060f;color:#fff;border-top:1px solid rgba(255,255,255,.2)}
+.next.on{display:flex}
+.foot-row{max-width:1280px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px 24px;color:var(--mut);font-size:.8rem}
+.clockbox{flex:none;background:var(--red);color:#fff;font-weight:900;font-size:1rem;padding:6px 12px;border-radius:8px;font-variant-numeric:tabular-nums;letter-spacing:.06em;box-shadow:0 0 14px rgba(229,9,20,.4)}
+@media(max-width:560px){ .foot-row{padding:12px 10px 20px} }
