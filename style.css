@@ -137,3 +137,24 @@ li .b{display:flex;gap:6px;flex-shrink:0}
 .info .fsbtn{background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.35);color:#fff}
 .info .ticker{background:var(--red);border:0;border-radius:0}
 .info .track span{color:#fff}
+
+/* ---- Round 4: TV-style layout. Lower third over the picture, NEXT line below, no coming-up list ---- */
+.tv{aspect-ratio:16/9;height:auto}
+.lt{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;align-items:stretch;background:var(--red);color:#fff;box-shadow:0 -6px 20px rgba(0,0,0,.45)}
+.lt[hidden]{display:none}
+.lt-now{flex:none;background:#fff;color:var(--red);font-weight:900;letter-spacing:.14em;font-size:.72rem;padding:0 12px;display:flex;align-items:center}
+.lt-title{flex:1;min-width:0;overflow:hidden;white-space:nowrap;display:flex;align-items:center;padding:9px 12px}
+.lt-title span{display:inline-block;font-weight:800;text-transform:uppercase;font-size:clamp(.85rem,2.2vw,1.2rem);letter-spacing:.02em;padding-right:30px}
+.lt-title span.long{padding-left:100%;animation:scroll 14s linear infinite}
+.tvfs{position:absolute;top:10px;right:10px;z-index:5;width:38px;height:38px;padding:0;display:grid;place-items:center;font-size:1rem;border-radius:9px;background:rgba(5,11,31,.6);border:1px solid rgba(255,255,255,.3);color:#fff}
+.info{margin-top:0;border:0;border-radius:0;box-shadow:none;background:var(--red)}
+.info .ticker{background:var(--red);border:0;border-radius:0;margin:0}
+.next{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#b8060f;color:#fff;border-top:1px solid rgba(255,255,255,.2)}
+.next #nextTitle{flex:1;min-width:0;font-weight:800;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.95rem}
+.next .tag{background:#fff;color:var(--red)}
+@media(max-width:560px){
+  .stage{padding:0}
+  .tv-frame{padding:0;border-radius:0;background:#000;box-shadow:none}
+  .tv{border-radius:0}
+  .info{margin:0}
+}
