@@ -17,8 +17,11 @@ function loadYouTubeAPI() {
 
 const elapsed = c => Math.max(0, (Date.now() - c.startedAt) / 1000);
 
+// Length of each YouTube video in seconds, learned on this device (videoId -> seconds)
+const durs = {};
+
 // Which programme is on air right now, following the playlist as a repeating schedule.
-// Only possible when every programme's length is known. Returns null otherwise.
+// Needs every programme's length. Returns null otherwise.
 export function locate(s, now = Date.now()) {
   const n = s.playlist.length;
   if (!s.playing || n === 0 || s.playlist.some(x => !(x.dur > 0))) return null;
@@ -34,7 +37,7 @@ export function locate(s, now = Date.now()) {
   return { index: idx, startedAt: Math.round(now - rem * 1000) };
 }
 
-// Moves the shared schedule to a new position, only if nobody has moved it since we read it.
+// Moves the shared schedule, only if nobody has moved it since we read it.
 async function moveTo(db, ref, stale, target) {
   try {
     await runTransaction(db, async tx => {
@@ -58,12 +61,42 @@ async function advance(db, ref, ended) {
   } catch (e) { /* another client already moved on */ }
 }
 
+// Learns the length of videos we do not know yet, using a hidden player. Returns true when all are known.
+async function learnLengths(ids) {
+  await loadYouTubeAPI();
+  for (const id of ids) {
+    await new Promise(resolve => {
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px";
+      document.body.appendChild(host);
+      let p = null, done = false;
+      const finish = () => { if (done) return; done = true; try { p && p.destroy(); } catch (e) {} host.remove(); resolve(); };
+      p = new YT.Player(host, {
+        width: 1, height: 1, videoId: id,
+        playerVars: { mute: 1, controls: 0 },
+        events: {
+          onStateChange: e => {
+            if (e.data === 1 || e.data === 5) {
+              const d = p.getDuration();
+              if (d > 0) { durs[id] = Math.round(d); finish(); }
+            }
+          },
+          onError: finish
+        }
+      });
+      setTimeout(finish, 15000);
+    });
+  }
+  return ids.every(id => durs[id] > 0);
+}
+
 export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onDuration }) {
   const ytWrap = root.querySelector(".yt");
   const fbWrap = root.querySelector(".fb");
   const shield = root.querySelector(".shield");
   let started = false, player = null, ready = false, cur = null, last = null, fbKey = "";
   let lastSeek = 0, loads = 0, dbg = null;
+  let joinedOnce = false, probing = false, probeTried = false;
 
   function showOff() {
     offEl.hidden = false;
@@ -72,14 +105,20 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
     if (player && ready) { try { player.stopVideo(); } catch (e) {} }
   }
 
-  // Joining late: go straight to the programme that is on air, without replaying the ones that were missed.
-  let joinedOnce = false;
+  // Joining late: go straight to the programme that is on air now, without replaying the ones that were missed.
   function syncToSchedule(s) {
     if (joinedOnce) return false;
-    const t = locate(s);
+    joinedOnce = true;
+    const withLengths = {
+      ...s,
+      playlist: s.playlist.map(x => {
+        const p = parseLink(x.url);
+        return { ...x, dur: p && p.kind === "youtube" ? (durs[p.videoId] || 0) : x.dur };
+      })
+    };
+    const t = locate(withLengths);
     if (!t) return false;
     if (t.index === s.index && Math.abs(t.startedAt - s.startedAt) <= 3000) return false;
-    joinedOnce = true;
     moveTo(db, ref, { index: s.index, startedAt: s.startedAt }, t);
     return true;
   }
@@ -87,6 +126,20 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
   function apply(s) {
     last = s;
     if (!started) return;
+
+    // First visit: learn lengths before showing anything, so we never replay old programmes
+    if (s.playing && !joinedOnce && !probeTried) {
+      if (probing) return;
+      const need = [...new Set(s.playlist.map(x => parseLink(x.url))
+        .filter(p => p && p.kind === "youtube").map(p => p.videoId))].filter(id => !(durs[id] > 0));
+      if (need.length) {
+        probing = true;
+        learnLengths(need).then(() => { probing = false; probeTried = true; apply(last); });
+        return;
+      }
+      probeTried = true;
+    }
+
     if (s.playing && syncToSchedule(s)) return;
 
     const item = s.playlist[s.index];
@@ -155,17 +208,17 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
           if (last) { cur = null; apply(last); }
         },
         onStateChange: e => {
-          // Playing, but we are later than the programme's length (came back late): go to the right second, not to 0:00
+          // Playing, but later than the programme's length: go to the right second, not to 0:00 (once per programme)
           if (e.data === 1 && cur && !cur.fixed) {
             cur.fixed = true;
             const d = player.getDuration();
             if (d > 0 && elapsed(cur) > d + 2) player.seekTo(elapsed(cur) % d, true);
           }
-          // Report the length of each programme once, so the schedule can follow the playlist
+          // Report the length once, so the schedule can follow the playlist
           if (e.data === 1 && cur && !cur.dd) {
             cur.dd = true;
             const d = player.getDuration();
-            if (d > 0 && onDuration) onDuration(cur.videoId, Math.round(d));
+            if (d > 0) { durs[cur.videoId] = Math.round(d); if (onDuration) onDuration(cur.videoId, Math.round(d)); }
           }
           // Ended for real (at the last seconds): move on, starting at the scheduled time
           if (e.data === 0 && cur && !cur.ended) {
@@ -180,8 +233,7 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
     });
   }
 
-  // No seeking while playing. Seeking to catch up made the video reload again and again on slower phones.
-  // The only correction is resuming if the video has paused.
+  // No seeking while playing. The only correction is resuming if the video has paused.
   setInterval(() => {
     if (player && ready && cur) log("state " + player.getPlayerState() + " t=" + player.getCurrentTime().toFixed(1) + " loads=" + loads);
     if (!player || !ready || !cur || !last || !last.playing) return;
@@ -191,7 +243,7 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
     player.playVideo();
   }, 3000);
 
-  // Tells the page how many seconds are left on the current programme (used to show NEXT in the last 30 seconds)
+  // Tells the page how many seconds are left on the current programme (NEXT shows in the last 30 seconds)
   setInterval(() => {
     if (!onRemaining) return;
     if (!player || !ready || !cur || !last || !last.playing) { onRemaining(null); return; }
@@ -205,6 +257,9 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
       started = true;
       ensurePlayer();
       if (last) apply(last);
+    },
+    unmute() {
+      if (player && ready) { try { player.unMute(); } catch (e) {} }
     },
     update: apply
   };
