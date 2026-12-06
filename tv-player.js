@@ -124,6 +124,10 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
             if (dur > 0 && t >= dur - 3) finish(dur);
           }
           // Came back after the item should already have ended: catch up to the scheduled item.
+          if (e.data === 1 && cur && !cur.hq) {
+            cur.hq = true;
+            try { player.setPlaybackQuality("hd720"); } catch (err) {}
+          }
           if ((e.data === 1 || e.data === 5) && cur && !cur.ended) {
             const dur = player.getDuration();
             if (dur > 0 && elapsed(cur) >= dur + 1) finish(dur);
