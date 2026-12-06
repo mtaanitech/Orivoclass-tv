@@ -71,6 +71,7 @@
   </div>
 </div>
 
+<div id="probe" style="position:fixed;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none"></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -103,6 +104,54 @@ function reportDuration(videoId, dur) {
     return x;
   });
   if (changed) save();
+}
+
+// Learns the length of each programme that does not have it yet, using a hidden player, so schedules are exact.
+let ytLoad = null, learning = false;
+const triedIds = new Set();
+function loadYT() {
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  if (ytLoad) return ytLoad;
+  ytLoad = new Promise(res => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (prev) prev(); res(); };
+    const sc = document.createElement("script");
+    sc.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(sc);
+  });
+  return ytLoad;
+}
+async function learnDurations() {
+  if (learning) return;
+  const ids = [...new Set(state.playlist.filter(x => !(x.dur > 0)).map(x => parseLink(x.url))
+    .filter(p => p && p.kind === "youtube").map(p => p.videoId))].filter(id => !triedIds.has(id));
+  if (!ids.length) return;
+  learning = true;
+  await loadYT();
+  for (const id of ids) {
+    triedIds.add(id);
+    await new Promise(resolve => {
+      const host = document.createElement("div");
+      $("probe").appendChild(host);
+      let p = null, done = false;
+      const finish = () => { if (done) return; done = true; try { p && p.destroy(); } catch (e) {} host.remove(); resolve(); };
+      p = new YT.Player(host, {
+        width: 1, height: 1, videoId: id,
+        playerVars: { mute: 1, controls: 0 },
+        events: {
+          onStateChange: e => {
+            if (e.data === 1 || e.data === 5) {
+              const d = p.getDuration();
+              if (d > 0) { reportDuration(id, Math.round(d)); finish(); }
+            }
+          },
+          onError: finish
+        }
+      });
+      setTimeout(finish, 20000);
+    });
+  }
+  learning = false;
 }
 
 function playAt(i) {
@@ -203,7 +252,7 @@ onAuthStateChanged(auth, user => {
   if (user) {
     if (!tv) { tv = createTV({ root: $("tv"), offEl: $("offair"), db, ref, muted: true, onDuration: reportDuration }); tv.start(); }
     unsub = onSnapshot(ref,
-      snap => { state = cleanState(snap.exists() ? snap.data() : null); render(); },
+      snap => { state = cleanState(snap.exists() ? snap.data() : null); render(); learnDurations(); },
       () => note("Could not read the station data.", true));
   }
 });
