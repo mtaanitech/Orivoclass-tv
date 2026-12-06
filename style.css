@@ -103,3 +103,7 @@ li .b{display:flex;gap:6px;flex-shrink:0}
   .foot{padding:10px 12px 18px}
 }
 @media(prefers-reduced-motion:reduce){.track span,.lt-title span.long{animation:none;padding-left:0;white-space:normal}.live i{animation:none}}
+
+
+/* NOW bar sits under the picture, so it never covers anyone on screen */
+.lt{position:relative;left:auto;right:auto;bottom:auto;z-index:auto;box-shadow:none;border-radius:0}
