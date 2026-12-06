@@ -115,3 +115,15 @@ li .b{display:flex;gap:6px;flex-shrink:0}
   .sec{margin:22px 12px 10px}
   .grid{padding:0 10px}
 }
+
+
+/* ---- Layout round 2: taller TV on phones, one info panel under it ---- */
+.info{margin-top:14px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:linear-gradient(180deg,#101a3a,#0b1a45);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.info .lower{margin:0;border:0;border-left:4px solid var(--gold);border-radius:0;box-shadow:none;background:none;border-bottom:1px solid var(--line)}
+.info .ticker{margin:0;border:0;border-radius:0;background:rgba(7,16,42,.6)}
+@media(max-width:560px){
+  .tv{height:58vh;aspect-ratio:auto}
+  .info{margin:12px 10px 0}
+  .info .lower{padding:14px 12px}
+  .info .ticker{padding:0}
+}
