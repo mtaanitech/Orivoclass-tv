@@ -105,5 +105,10 @@ li .b{display:flex;gap:6px;flex-shrink:0}
 
 /* Red box pushed down a little; the clock sits on its top edge */
 .info-wrap{position:relative;margin-top:22px}
-.info-wrap .clock{position:absolute;top:-17px;right:14px;z-index:3;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+.info-wrap .clock{position:absolute;top:-2px;right:14px;z-index:3;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.4)}
 @media(max-width:560px){ .info-wrap{margin-top:20px} }
+
+/* Red box moved down about 2 inches (50px). The clock stays resting on its top edge. */
+.info-wrap{position:relative;margin-top:0;padding-top:50px}
+.info-wrap .clock{position:absolute;top:26px;right:14px;z-index:3}
+@media(max-width:560px){ .info-wrap{margin-top:0;padding-top:50px} }
