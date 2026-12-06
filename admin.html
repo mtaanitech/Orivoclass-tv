@@ -94,6 +94,17 @@ function save() {
     .catch(e => note("Could not save: " + (e.code === "permission-denied" ? "this account is not the admin." : e.message), true));
 }
 
+// Saves each programme's length the first time the admin's player sees it. Viewers then join the right programme.
+function reportDuration(videoId, dur) {
+  let changed = false;
+  state.playlist = state.playlist.map(x => {
+    const p = parseLink(x.url);
+    if (p && p.kind === "youtube" && p.videoId === videoId && !(x.dur > 0)) { changed = true; return { ...x, dur }; }
+    return x;
+  });
+  if (changed) save();
+}
+
 function playAt(i) {
   state.index = i; state.startedAt = Date.now(); state.playing = true;
   render(); save();
@@ -190,7 +201,7 @@ onAuthStateChanged(auth, user => {
   $("login").hidden = !!user; $("panel").hidden = !user;
   if (unsub) { unsub(); unsub = null; }
   if (user) {
-    if (!tv) { tv = createTV({ root: $("tv"), offEl: $("offair"), db, ref, muted: true }); tv.start(); }
+    if (!tv) { tv = createTV({ root: $("tv"), offEl: $("offair"), db, ref, muted: true, onDuration: reportDuration }); tv.start(); }
     unsub = onSnapshot(ref,
       snap => { state = cleanState(snap.exists() ? snap.data() : null); render(); },
       () => note("Could not read the station data.", true));
