@@ -104,22 +104,32 @@ li .b{display:flex;gap:6px;flex-shrink:0}
 
 
 /* Red box pushed down a little; the clock sits on its top edge */
-.info-wrap{position:relative;margin-top:22px}
-.info-wrap .clock{position:absolute;top:-2px;right:14px;z-index:3;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.4)}
-@media(max-width:560px){ .info-wrap{margin-top:20px} }
 
 /* Red box moved down about 2 inches (50px). The clock stays resting on its top edge. */
-.info-wrap{position:relative;margin-top:0;padding-top:50px}
-.info-wrap .clock{position:absolute;top:26px;right:14px;z-index:3}
-@media(max-width:560px){ .info-wrap{margin-top:0;padding-top:50px} }
 
 /* Red box moved down about 3 more inches (about 150px on this phone). The clock stays resting on its top edge. */
-.info-wrap{position:relative;margin-top:0;padding-top:200px}
-.info-wrap .clock{position:absolute;top:176px;right:14px;z-index:3}
-@media(max-width:560px){ .info-wrap{margin-top:0;padding-top:200px} .info-wrap .clock{top:176px} }
 
 
 /* Red box raised about 2 inches (about 100px). The clock stays resting on its top edge. */
 .info-wrap{position:relative;margin-top:0;padding-top:100px}
 .info-wrap .clock{position:absolute;top:76px;right:14px;z-index:3}
 @media(max-width:560px){ .info-wrap{margin-top:0;padding-top:100px} .info-wrap .clock{top:76px} }
+
+
+/* Description box under the NOW strip (like the reference channel) */
+.desc{display:flex;align-items:flex-start;gap:10px;background:#b8060f;color:#fff;padding:10px 12px;border-top:1px solid rgba(255,255,255,.2)}
+.desc-tag{flex:none;background:#fff;color:var(--red);font-weight:900;font-size:.68rem;letter-spacing:.12em;padding:4px 8px;border-radius:4px;margin-top:2px}
+.desc p{margin:0;font-size:.9rem;line-height:1.35;font-weight:600}
+
+
+/* Scrolling lines: steady speed, seamless loop, no blank gap. Design unchanged. */
+.track #tickText,.lt-title #nowTitle{padding-left:0;animation:none;display:block}
+.track .run,.lt-title .run{display:inline-flex;white-space:nowrap;padding:0;animation:tkloop var(--d,20s) linear infinite;will-change:transform}
+.track .half,.lt-title .half{display:inline-block;padding:0 60px 0 0;animation:none}
+@keyframes tkloop{from{transform:translateX(0)}to{transform:translateX(calc(-1 * var(--u,0px)))}}
+
+
+/* LATEST: still text that fades in, one message at a time (no scrolling) */
+.track #tickText{padding-left:0;animation:none;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.track #tickText.flash{animation:fadeIn .6s ease}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
