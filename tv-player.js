@@ -110,11 +110,12 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
     });
   }
 
-  // Seeks are rate limited to one every 3 seconds, and never happen while the video is buffering.
-  // Seeking during buffering restarts the download, which is what made the video freeze after a second.
+  // Gentle sync: the player only jumps when a viewer is more than 6 seconds away from the shared time,
+  // at most once every 15 seconds. Small network hiccups are left alone, so the video plays through.
+  let lastCheck = 0;
   function seekTo(t) {
     const n = Date.now();
-    if (n - lastSeek < 3000) return;
+    if (n - lastSeek < 15000) return;
     lastSeek = n;
     player.seekTo(t, true);
   }
@@ -122,23 +123,24 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
   setInterval(() => {
     if (!player || !ready || !cur || !last || !last.playing) return;
     const st = player.getPlayerState();
-    if (st === 0 || st === 3) return;          // ended (advance handles it) or buffering (leave it alone)
-    const exp = elapsed(cur);
+    if (st === 0 || st === 3) return;          // ended (advance handles it) or buffering: leave it alone
+    const exp = elapsed(cur), now = player.getCurrentTime();
 
     if (st === 1) {
       stuck = 0;
       if (fallbackMuted && !muted) { player.unMute(); fallbackMuted = false; }
-      if (Math.abs(player.getCurrentTime() - exp) > 3) seekTo(exp);
+      if (Math.abs(now - exp) > 6) seekTo(exp);
       return;
     }
 
-    // Paused, cued or not started: bring it back to the right moment and play.
-    if (Math.abs(player.getCurrentTime() - exp) > 3) seekTo(exp);
-    player.playVideo();
+    // Paused, cued or not started: resume. Only jump if far off.
+    if (st !== -1 || elapsed(cur) > 4) {
+      if (Math.abs(now - exp) > 6) seekTo(exp);
+      player.playVideo();
+    }
     stuck++;
-    // If the browser refuses to play with sound, start it muted so the programme never stops.
-    if (stuck === 4 && !muted) { player.mute(); fallbackMuted = true; }
-  }, 1000);
+    if (stuck === 6 && !muted) { player.mute(); fallbackMuted = true; }
+  }, 5000);
 
   return {
     start() {
