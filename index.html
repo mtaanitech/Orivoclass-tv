@@ -26,27 +26,28 @@
       <div class="fb"></div>
       <div class="shield"></div>
       <div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span id="offMsg">PLEASE STAND BY · WE WILL BE BACK SHORTLY</span></div>
+
+      <!-- Lower third shown over the picture, like a real TV channel -->
+      <div class="lt" id="lt" hidden>
+        <span class="lt-now">NOW</span>
+        <div class="lt-title"><span id="nowTitle">We are off air</span></div>
+      </div>
+
+      <button class="tvfs" id="fs" type="button" aria-label="Fullscreen">⛶</button>
       <button class="gate" id="gate" type="button"><span class="play">▶</span><b>BOFYA KUANZA TV</b></button>
     </div>
   </div>
 
   <div class="info">
-  <div class="lower">
-    <span class="tag">Now</span>
-    <div class="now-txt"><span class="marq" id="nowTitle">We are off air</span></div>
-    <button class="fsbtn" id="fs" type="button" aria-label="Fullscreen">⛶</button>
+    <div class="ticker">
+      <span class="tag gold">Latest</span>
+      <div class="track"><span id="tickText"></span></div>
+    </div>
+    <div class="next">
+      <span class="tag">Next</span>
+      <span id="nextTitle">—</span>
+    </div>
   </div>
-
-  <div class="ticker">
-    <span class="tag gold">Latest</span>
-    <div class="track"><span id="tickText"></span></div>
-  </div>
-  </div>
-
-  <section id="upnext" hidden>
-    <h3 class="sec">Coming up</h3>
-    <div class="grid" id="grid"></div>
-  </section>
 </main>
 
 <footer>© <span id="year"></span> <span id="foot">Orivoclass Tv</span> · All rights reserved</footer>
@@ -68,6 +69,12 @@ const tv = createTV({ root: $("tv"), offEl: $("offair"), db, ref, muted: false }
 $("gate").onclick = () => { $("gate").hidden = true; tv.start(); };
 $("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
 
+// Marquee only when the text is longer than its box
+function fit(el) {
+  el.classList.remove("long");
+  el.classList.toggle("long", el.scrollWidth > el.parentElement.clientWidth + 2);
+}
+
 function render(s) {
   const item = s.playlist[s.index];
   const p = s.playing && item ? parseLink(item.url) : null;
@@ -77,10 +84,13 @@ function render(s) {
 
   $("badge").classList.toggle("off", !p);
   $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
+
+  $("lt").hidden = !p;
   $("nowTitle").textContent = p ? (item.title || "Now showing") : "We are off air";
-  const nt = $("nowTitle");
-  nt.classList.remove("long");
-  nt.classList.toggle("long", nt.scrollWidth > nt.parentElement.clientWidth + 2);
+  fit($("nowTitle"));
+
+  const nx = s.playlist.length > 1 ? s.playlist[(s.index + 1) % s.playlist.length] : null;
+  $("nextTitle").textContent = !s.playing ? "—" : nx ? (nx.title || "Next programme") : (p ? "Repeats" : "—");
 
   const tick = s.ticker || ("Welcome to " + s.name + " · Stay tuned");
   const t = $("tickText");
@@ -88,19 +98,6 @@ function render(s) {
     t.textContent = tick;
     t.style.animationDuration = Math.max(15, 10 + tick.length * 0.22) + "s";
   }
-
-  const next = s.playing ? s.playlist.slice(s.index + 1) : s.playlist;
-  const grid = $("grid"); grid.textContent = "";
-  next.forEach((it, i) => {
-    const pp = parseLink(it.url);
-    const d = document.createElement("div"); d.className = "item";
-    const n = document.createElement("div"); n.className = "n"; n.textContent = i + 1;
-    const w = document.createElement("div");
-    const b = document.createElement("b"); b.textContent = it.title || "Programme";
-    const sm = document.createElement("small"); sm.textContent = pp && pp.kind === "facebook" ? "Facebook" : "YouTube";
-    w.append(b, sm); d.append(n, w); grid.appendChild(d);
-  });
-  $("upnext").hidden = next.length === 0;
 
   tv.update(s);
 }
