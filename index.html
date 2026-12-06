@@ -159,7 +159,14 @@ function render(s) {
   const tick = s.ticker || ("Welcome to " + s.name + " · Stay tuned");
   setTicker(tick);
 
-  tv.update(s);
+  // Show the picture whenever something is on air, regardless of the player's state
+  $("offair").hidden = !!p;
+  try {
+    tv.update(s);
+  } catch (e) {
+    console.error("TV error:", e);
+    if (/[?&]debug=1/.test(location.search)) $("offMsg").textContent = "ERROR: " + e.message;
+  }
 }
 
 function tickClock() {
