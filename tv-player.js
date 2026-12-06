@@ -137,26 +137,16 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
     player.seekTo(t, true);
   }
 
+  // No seeking while playing. On slower phones, the player falls a few seconds behind, and seeking to catch up
+  // made it reload again and again. The video now plays straight through; the only correction is a resume if it pauses.
   setInterval(() => {
-    if (player && ready && cur) log("state " + player.getPlayerState() + " t=" + player.getCurrentTime().toFixed(1) + " want=" + elapsed(cur).toFixed(1) + " loads=" + loads);
+    if (player && ready && cur) log("state " + player.getPlayerState() + " t=" + player.getCurrentTime().toFixed(1) + " loads=" + loads);
     if (!player || !ready || !cur || !last || !last.playing) return;
     const st = player.getPlayerState();
-    if (st === 0 || st === 3) return;          // ended (advance handles it) or buffering: leave it alone
-    const exp = elapsed(cur), now = player.getCurrentTime();
-
-    if (st === 1) {
-      stuck = 0;
-      if (fallbackMuted && !muted) { player.unMute(); fallbackMuted = false; }
-      if (Math.abs(now - exp) > 6) seekTo(exp);
-      return;
-    }
-
-    // Paused, cued or not started: resume. Only jump if far off.
-    if (st !== -1 || elapsed(cur) > 4) {
-      if (Math.abs(now - exp) > 6) seekTo(exp);
-      player.playVideo();
-    }
-  }, 5000);
+    if (st === 1 || st === 3 || st === 0) return;      // playing, buffering, or ended: leave it alone
+    if (st === -1 && elapsed(cur) < 4) return;          // just loading
+    player.playVideo();
+  }, 3000);
 
   return {
     start() {
