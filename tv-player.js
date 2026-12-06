@@ -30,7 +30,7 @@ async function advance(db, ref, ended) {
   } catch (e) { /* another client already moved on */ }
 }
 
-export function createTV({ root, offEl, db, ref, muted = false }) {
+export function createTV({ root, offEl, db, ref, muted = false, onRemaining }) {
   const ytWrap = root.querySelector(".yt");
   const fbWrap = root.querySelector(".fb");
   const shield = root.querySelector(".shield");
@@ -124,10 +124,6 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
             if (dur > 0 && t >= dur - 3) finish(dur);
           }
           // Came back after the item should already have ended: catch up to the scheduled item.
-          if (e.data === 1 && cur && !cur.hq) {
-            cur.hq = true;
-            try { player.setPlaybackQuality("hd720"); } catch (err) {}
-          }
           if ((e.data === 1 || e.data === 5) && cur && !cur.ended) {
             const dur = player.getDuration();
             if (dur > 0 && elapsed(cur) >= dur + 1) finish(dur);
@@ -157,6 +153,14 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
     if (st === -1 && elapsed(cur) < 4) return;          // just loading
     player.playVideo();
   }, 3000);
+
+  // Tells the page how many seconds are left on the current programme (used to show NEXT in the last 30 seconds)
+  setInterval(() => {
+    if (!onRemaining) return;
+    if (!player || !ready || !cur || !last || !last.playing) { onRemaining(null); return; }
+    const dur = player.getDuration();
+    if (dur > 0) onRemaining(dur - elapsed(cur));
+  }, 1000);
 
   return {
     start() {
