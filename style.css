@@ -117,3 +117,9 @@ li .b{display:flex;gap:6px;flex-shrink:0}
 .info-wrap{position:relative;margin-top:0;padding-top:200px}
 .info-wrap .clock{position:absolute;top:176px;right:14px;z-index:3}
 @media(max-width:560px){ .info-wrap{margin-top:0;padding-top:200px} .info-wrap .clock{top:176px} }
+
+
+/* Red box raised about 2 inches (about 100px). The clock stays resting on its top edge. */
+.info-wrap{position:relative;margin-top:0;padding-top:100px}
+.info-wrap .clock{position:absolute;top:76px;right:14px;z-index:3}
+@media(max-width:560px){ .info-wrap{margin-top:0;padding-top:100px} .info-wrap .clock{top:76px} }
