@@ -38,6 +38,11 @@
     <div class="lt-title"><span id="nowTitle">We are off air</span></div>
   </div>
 
+  <div class="desc" id="desc" hidden>
+    <span class="desc-tag">ON AIR</span>
+    <p id="descText"></p>
+  </div>
+
   <div class="info">
     <div class="ticker">
       <span class="tag">Latest</span>
@@ -78,10 +83,52 @@ const tv = createTV({
 $("gate").onclick = () => { $("gate").hidden = true; tv.start(); };
 $("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
 
-function fit(el) {
-  el.classList.remove("long");
-  el.classList.toggle("long", el.scrollWidth > el.parentElement.clientWidth + 2);
+// Scrolling lines: a short line stays still. A long line loops without any blank gap, at a steady speed (60px per second).
+function setLoop(el, text, box, always) {
+  const key = text + "|" + box.clientWidth + "|" + !!always;
+  if (el.dataset.k === key) return;
+  el.dataset.k = key;
+  el.textContent = "";
+  const probe = document.createElement("span");
+  probe.textContent = text;
+  el.appendChild(probe);
+  const tw = probe.offsetWidth;
+  el.textContent = "";
+  if (!always && tw <= box.clientWidth) { el.textContent = text; return; }
+  const unit = tw + 60;
+  const copies = Math.max(2, Math.ceil(box.clientWidth / unit) + 1);
+  const run = document.createElement("span");
+  run.className = "run";
+  run.style.setProperty("--u", unit + "px");
+  run.style.setProperty("--d", (unit / 60).toFixed(2) + "s");
+  for (let k = 0; k < copies; k++) {
+    const hf = document.createElement("span");
+    hf.className = "half";
+    hf.textContent = text;
+    run.appendChild(hf);
+  }
+  el.appendChild(run);
 }
+
+// LATEST: each message stays still for 10 seconds, then the next one appears. Messages are separated by |
+let tickMsgs = [], tickIdx = 0, tickKey = "";
+function showTick() {
+  const el = $("tickText");
+  el.textContent = tickMsgs[tickIdx % tickMsgs.length];
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+}
+function setTicker(text) {
+  const msgs = String(text || "").split("|").map(x => x.trim()).filter(Boolean);
+  const key = msgs.join("|");
+  if (key === tickKey) return;
+  tickKey = key;
+  tickMsgs = msgs.length ? msgs : ["Welcome"];
+  tickIdx = 0;
+  showTick();
+}
+setInterval(() => { if (tickMsgs.length > 1) { tickIdx = (tickIdx + 1) % tickMsgs.length; showTick(); } }, 10000);
 
 function render(s) {
   current = s;
@@ -94,19 +141,17 @@ function render(s) {
   $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
 
   $("lt").classList.toggle("on", !!p);
-  $("nowTitle").textContent = p ? (item.title || "Now showing") : "We are off air";
-  fit($("nowTitle"));
+  setLoop($("nowTitle"), p ? (item.title || "Now showing") : "We are off air", $("nowTitle").parentElement, false);
+  const dt = p && item.desc ? item.desc : "";
+  $("descText").textContent = dt;
+  $("desc").hidden = !dt;
 
   const nx = s.playlist.length > 1 ? s.playlist[(s.index + 1) % s.playlist.length] : null;
   $("nextTitle").textContent = nx ? (nx.title || "Next programme") : "Repeats";
   if (!p) $("next").classList.remove("on");
 
   const tick = s.ticker || ("Welcome to " + s.name + " · Stay tuned");
-  const t = $("tickText");
-  if (t.textContent !== tick) {
-    t.textContent = tick;
-    t.style.animationDuration = Math.max(15, 10 + tick.length * 0.22) + "s";
-  }
+  setTicker(tick);
 
   tv.update(s);
 }
