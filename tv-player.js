@@ -152,6 +152,11 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
           if (last) { cur = null; apply(last); }
         },
         onStateChange: e => {
+          // Playing, but we are later than the programme's length (came back late): go to the right second, not to 0:00
+          if (e.data === 1 && cur) {
+            const d = player.getDuration();
+            if (d > 0 && elapsed(cur) > d + 2) player.seekTo(elapsed(cur) % d, true);
+          }
           // Report the length of each programme once, so the schedule can follow the playlist
           if (e.data === 1 && cur && !cur.dd) {
             cur.dd = true;
