@@ -101,9 +101,14 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
           if (last) { cur = null; apply(last); }
         },
         onStateChange: e => {
+          // Only treat it as finished when the player is really at the end. An early "ended" signal
+          // used to trigger a reload, which made the video restart from the beginning.
           if (e.data === 0 && cur && !cur.ended) {
-            cur.ended = true;
-            advance(db, ref, { index: cur.index, startedAt: cur.startedAt });
+            const dur = player.getDuration(), t = player.getCurrentTime();
+            if (dur > 0 && t >= dur - 3) {
+              cur.ended = true;
+              advance(db, ref, { index: cur.index, startedAt: cur.startedAt });
+            }
           }
         }
       }
