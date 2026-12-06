@@ -25,6 +25,7 @@
       <div class="fb"></div>
       <div class="shield"></div>
       <div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span id="offMsg">PLEASE STAND BY · WE WILL BE BACK SHORTLY</span></div>
+      <button class="sndbtn" id="snd" type="button" hidden>🔇 Washa sauti</button>
       <button class="tvfs" id="fs" type="button" aria-label="Fullscreen">⛶</button>
       <button class="gate" id="gate" type="button"><span class="play">▶</span><b>BOFYA KUANZA TV</b></button>
     </div>
@@ -83,7 +84,9 @@ const tv = createTV({
 // Plays straight away (muted, as browsers require). The first tap anywhere turns the sound on. No button needed.
 $("gate").hidden = true;
 tv.start();
-document.addEventListener("pointerdown", () => tv.unmute());
+// Sound button: shown only while the sound is off. Tapping it turns the sound on and the button disappears.
+$("snd").onclick = () => tv.unmute();
+setInterval(() => { $("snd").hidden = !tv.isMuted(); }, 500);
 $("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
 
 // Scrolling lines: a short line stays still. A long line loops without any blank gap, at a steady speed (60px per second).
