@@ -144,3 +144,8 @@ li .b{display:flex;gap:6px;flex-shrink:0}
 @keyframes tagGlow{0%,100%{background:rgba(0,0,0,.3);color:#fff}50%{background:var(--gold);color:#1a1400}}
 @keyframes tickerPulse{0%,100%{background:var(--red)}50%{background:#c10510}}
 @media(prefers-reduced-motion:reduce){.ticker,.ticker .tag,.track #tickText.flash{animation:none}}
+
+
+/* Sound button: only while the sound is off */
+.sndbtn{position:absolute;top:8px;left:8px;z-index:5;padding:8px 12px;font-size:.85rem;font-weight:800;border-radius:9px;background:var(--red);border:1px solid #fff;color:#fff;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.sndbtn[hidden]{display:none!important}
