@@ -1,7 +1,6 @@
 import { runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { parseLink, cleanState } from "./common.js";
 
-// Everyone's position is calculated from the same start time, so all viewers see the same moment.
 let apiPromise = null;
 function loadYouTubeAPI() {
   if (window.YT && window.YT.Player) return Promise.resolve();
@@ -18,7 +17,36 @@ function loadYouTubeAPI() {
 
 const elapsed = c => Math.max(0, (Date.now() - c.startedAt) / 1000);
 
-// Moves the shared playlist to the next item. Runs on whichever client sees the video end first.
+// Which programme is on air right now, following the playlist as a repeating schedule.
+// Only possible when every programme's length is known. Returns null otherwise.
+export function locate(s, now = Date.now()) {
+  const n = s.playlist.length;
+  if (!s.playing || n === 0 || s.playlist.some(x => !(x.dur > 0))) return null;
+  const total = s.playlist.reduce((a, x) => a + x.dur, 0);
+  let rem = ((now - s.startedAt) / 1000) % total;
+  if (rem < 0) rem += total;
+  let idx = s.index;
+  for (let k = 0; k <= n; k++) {
+    if (rem < s.playlist[idx].dur) break;
+    rem -= s.playlist[idx].dur;
+    idx = (idx + 1) % n;
+  }
+  return { index: idx, startedAt: Math.round(now - rem * 1000) };
+}
+
+// Moves the shared schedule to a new position, only if nobody has moved it since we read it.
+async function moveTo(db, ref, stale, target) {
+  try {
+    await runTransaction(db, async tx => {
+      const snap = await tx.get(ref);
+      const d = cleanState(snap.exists() ? snap.data() : null);
+      if (!d.playing || d.index !== stale.index || d.startedAt !== stale.startedAt) return;
+      tx.update(ref, { index: target.index, startedAt: target.startedAt });
+    });
+  } catch (e) { /* another client already moved it */ }
+}
+
+// Moves to the next programme at its scheduled start time, when the current one has ended.
 async function advance(db, ref, ended) {
   try {
     await runTransaction(db, async tx => {
@@ -30,12 +58,12 @@ async function advance(db, ref, ended) {
   } catch (e) { /* another client already moved on */ }
 }
 
-export function createTV({ root, offEl, db, ref, muted = false, onRemaining }) {
+export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onDuration }) {
   const ytWrap = root.querySelector(".yt");
   const fbWrap = root.querySelector(".fb");
   const shield = root.querySelector(".shield");
   let started = false, player = null, ready = false, cur = null, last = null, fbKey = "";
-  let lastSeek = 0, stuck = 0, fallbackMuted = false, loads = 0, dbg = null;
+  let lastSeek = 0, loads = 0, dbg = null;
 
   function showOff() {
     offEl.hidden = false;
@@ -44,9 +72,20 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining }) {
     if (player && ready) { try { player.stopVideo(); } catch (e) {} }
   }
 
+  // Joining late: go straight to the programme that is on air, without replaying the ones that were missed.
+  function syncToSchedule(s) {
+    const t = locate(s);
+    if (!t) return false;
+    if (t.index === s.index && Math.abs(t.startedAt - s.startedAt) <= 3000) return false;
+    moveTo(db, ref, { index: s.index, startedAt: s.startedAt }, t);
+    return true;
+  }
+
   function apply(s) {
     last = s;
     if (!started) return;
+    if (s.playing && syncToSchedule(s)) return;
+
     const item = s.playlist[s.index];
     const p = s.playing && item ? parseLink(item.url) : null;
     if (!p) { showOff(); return; }
@@ -79,7 +118,7 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining }) {
 
   function load(reason) {
     if (!player || !ready || !cur) return;
-    stuck = 0; loads++;
+    loads++;
     log("load #" + loads + " (" + reason + ") at " + elapsed(cur).toFixed(1) + "s");
     player.loadVideoById({ videoId: cur.videoId, startSeconds: elapsed(cur) });
   }
@@ -113,44 +152,33 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining }) {
           if (last) { cur = null; apply(last); }
         },
         onStateChange: e => {
-          // Ended for real (at the last seconds): move on. The next item starts at the scheduled time,
-          // so the programme keeps running like a real TV channel even when nobody is watching.
-          const finish = dur => {
-            cur.ended = true;
-            advance(db, ref, { index: cur.index, startedAt: cur.startedAt, scheduled: cur.startedAt + Math.round(dur * 1000) });
-          };
+          // Report the length of each programme once, so the schedule can follow the playlist
+          if (e.data === 1 && cur && !cur.dd) {
+            cur.dd = true;
+            const d = player.getDuration();
+            if (d > 0 && onDuration) onDuration(cur.videoId, Math.round(d));
+          }
+          // Ended for real (at the last seconds): move on, starting at the scheduled time
           if (e.data === 0 && cur && !cur.ended) {
             const dur = player.getDuration(), t = player.getCurrentTime();
-            if (dur > 0 && t >= dur - 3) finish(dur);
-          }
-          // Came back after the item should already have ended: catch up to the scheduled item.
-          if ((e.data === 1 || e.data === 5) && cur && !cur.ended) {
-            const dur = player.getDuration();
-            if (dur > 0 && elapsed(cur) >= dur + 1) finish(dur);
+            if (dur > 0 && t >= dur - 3) {
+              cur.ended = true;
+              advance(db, ref, { index: cur.index, startedAt: cur.startedAt, scheduled: cur.startedAt + Math.round(dur * 1000) });
+            }
           }
         }
       }
     });
   }
 
-  // Gentle sync: the player only jumps when a viewer is more than 6 seconds away from the shared time,
-  // at most once every 15 seconds. Small network hiccups are left alone, so the video plays through.
-  let lastCheck = 0;
-  function seekTo(t) {
-    const n = Date.now();
-    if (n - lastSeek < 15000) return;
-    lastSeek = n;
-    player.seekTo(t, true);
-  }
-
-  // No seeking while playing. On slower phones, the player falls a few seconds behind, and seeking to catch up
-  // made it reload again and again. The video now plays straight through; the only correction is a resume if it pauses.
+  // No seeking while playing. Seeking to catch up made the video reload again and again on slower phones.
+  // The only correction is resuming if the video has paused.
   setInterval(() => {
     if (player && ready && cur) log("state " + player.getPlayerState() + " t=" + player.getCurrentTime().toFixed(1) + " loads=" + loads);
     if (!player || !ready || !cur || !last || !last.playing) return;
     const st = player.getPlayerState();
-    if (st === 1 || st === 3 || st === 0) return;      // playing, buffering, or ended: leave it alone
-    if (st === -1 && elapsed(cur) < 4) return;          // just loading
+    if (st === 1 || st === 3 || st === 0) return;
+    if (st === -1 && elapsed(cur) < 4) return;
     player.playVideo();
   }, 3000);
 
