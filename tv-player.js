@@ -35,7 +35,7 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
   const fbWrap = root.querySelector(".fb");
   const shield = root.querySelector(".shield");
   let started = false, player = null, ready = false, cur = null, last = null, fbKey = "";
-  let lastSeek = 0, stuck = 0, fallbackMuted = false;
+  let lastSeek = 0, stuck = 0, fallbackMuted = false, loads = 0, dbg = null;
 
   function showOff() {
     offEl.hidden = false;
@@ -73,14 +73,26 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
     const key = p.videoId + "|" + s.index + "|" + s.startedAt;
     if (!cur || cur.key !== key) {
       cur = { key, videoId: p.videoId, index: s.index, startedAt: s.startedAt, ended: false };
-      load();
+      load("new item");
     }
   }
 
-  function load() {
+  function load(reason) {
     if (!player || !ready || !cur) return;
-    stuck = 0;
+    stuck = 0; loads++;
+    log("load #" + loads + " (" + reason + ") at " + elapsed(cur).toFixed(1) + "s");
     player.loadVideoById({ videoId: cur.videoId, startSeconds: elapsed(cur) });
+  }
+
+  // Small debug panel, shown only when the page address ends with ?debug=1
+  function log(msg) {
+    if (!/[?&]debug=1/.test(location.search)) return;
+    if (!dbg) {
+      dbg = document.createElement("div");
+      dbg.style.cssText = "position:absolute;left:6px;bottom:6px;z-index:9;font:11px monospace;color:#0f0;background:rgba(0,0,0,.7);padding:4px 6px;border-radius:4px;max-width:90%;pointer-events:none";
+      root.appendChild(dbg);
+    }
+    dbg.textContent = msg;
   }
 
   async function ensurePlayer() {
@@ -126,6 +138,7 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
   }
 
   setInterval(() => {
+    if (player && ready && cur) log("state " + player.getPlayerState() + " t=" + player.getCurrentTime().toFixed(1) + " want=" + elapsed(cur).toFixed(1) + " loads=" + loads);
     if (!player || !ready || !cur || !last || !last.playing) return;
     const st = player.getPlayerState();
     if (st === 0 || st === 3) return;          // ended (advance handles it) or buffering: leave it alone
@@ -143,8 +156,6 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
       if (Math.abs(now - exp) > 6) seekTo(exp);
       player.playVideo();
     }
-    stuck++;
-    if (stuck === 6 && !muted) { player.mute(); fallbackMuted = true; }
   }, 5000);
 
   return {
