@@ -64,8 +64,8 @@
       <h3>Station</h3>
       <label for="sname">Station name</label>
       <input type="text" id="sname" maxlength="60">
-      <label for="ticker">Ticker text (scrolls under the TV)</label>
-      <input type="text" id="ticker" maxlength="300" placeholder="e.g. Evening News at 8PM · Stay tuned">
+      <label for="ticker">LATEST messages: each one shows still for 10 seconds, then the next. Separate messages with |</label>
+      <input type="text" id="ticker" maxlength="300" placeholder="e.g. Evening News at 8PM | Stay tuned | Visit our website">
       <div class="row"><button class="dng" id="signout">Sign out</button></div>
     </section>
   </div>
@@ -212,26 +212,29 @@ async function fillTitle() {
     if (!r.ok) return;
     const j = await r.json();
     if (j.title && !$("title").value.trim()) { $("title").value = j.title; $("title").dataset.auto = "1"; }
+    pendingDesc = j.author_name || pendingDesc;
   } catch (e) { /* leave title empty */ }
 }
 $("url").addEventListener("input", () => {
+  pendingDesc = "";
   if ($("title").dataset.auto === "1") { $("title").value = ""; $("title").dataset.auto = "0"; }
   clearTimeout(fillTimer); fillTimer = setTimeout(fillTitle, 700);
 });
 $("title").addEventListener("input", () => { $("title").dataset.auto = "0"; });
 
-function clearForm() { $("url").value = ""; $("title").value = ""; $("title").dataset.auto = "0"; }
+let pendingDesc = "";
+function clearForm() { $("url").value = ""; $("title").value = ""; $("title").dataset.auto = "0"; pendingDesc = ""; }
 
 $("go").onclick = () => {
   const url = $("url").value.trim();
   if (!parseLink(url)) { note("That link is not supported. Use a YouTube or Facebook video link.", true); return; }
-  state.playlist = [{ url, title: $("title").value.trim() || "Programme" }, ...state.playlist];
+  state.playlist = [{ url, title: $("title").value.trim() || "Programme", desc: pendingDesc }, ...state.playlist];
   clearForm(); playAt(0);
 };
 $("add").onclick = () => {
   const url = $("url").value.trim();
   if (!parseLink(url)) { note("That link is not supported. Use a YouTube or Facebook video link.", true); return; }
-  state.playlist = [...state.playlist, { url, title: $("title").value.trim() || "Programme " + (state.playlist.length + 1) }].slice(-40);
+  state.playlist = [...state.playlist, { url, title: $("title").value.trim() || "Programme " + (state.playlist.length + 1), desc: pendingDesc }].slice(-40);
   clearForm(); render(); save();
 };
 $("stop").onclick = () => { state.playing = false; render(); save(); };
