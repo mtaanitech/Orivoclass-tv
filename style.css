@@ -112,3 +112,8 @@ li .b{display:flex;gap:6px;flex-shrink:0}
 .info-wrap{position:relative;margin-top:0;padding-top:50px}
 .info-wrap .clock{position:absolute;top:26px;right:14px;z-index:3}
 @media(max-width:560px){ .info-wrap{margin-top:0;padding-top:50px} }
+
+/* Red box moved down about 3 more inches (about 150px on this phone). The clock stays resting on its top edge. */
+.info-wrap{position:relative;margin-top:0;padding-top:200px}
+.info-wrap .clock{position:absolute;top:176px;right:14px;z-index:3}
+@media(max-width:560px){ .info-wrap{margin-top:0;padding-top:200px} .info-wrap .clock{top:176px} }
