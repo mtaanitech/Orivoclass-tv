@@ -25,7 +25,7 @@ async function advance(db, ref, ended) {
       const snap = await tx.get(ref);
       const d = cleanState(snap.exists() ? snap.data() : null);
       if (!d.playing || d.playlist.length === 0 || d.index !== ended.index || d.startedAt !== ended.startedAt) return;
-      tx.update(ref, { index: (d.index + 1) % d.playlist.length, startedAt: Date.now() });
+      tx.update(ref, { index: (d.index + 1) % d.playlist.length, startedAt: ended.scheduled || Date.now() });
     });
   } catch (e) { /* another client already moved on */ }
 }
@@ -113,14 +113,20 @@ export function createTV({ root, offEl, db, ref, muted = false }) {
           if (last) { cur = null; apply(last); }
         },
         onStateChange: e => {
-          // Only treat it as finished when the player is really at the end. An early "ended" signal
-          // used to trigger a reload, which made the video restart from the beginning.
+          // Ended for real (at the last seconds): move on. The next item starts at the scheduled time,
+          // so the programme keeps running like a real TV channel even when nobody is watching.
+          const finish = dur => {
+            cur.ended = true;
+            advance(db, ref, { index: cur.index, startedAt: cur.startedAt, scheduled: cur.startedAt + Math.round(dur * 1000) });
+          };
           if (e.data === 0 && cur && !cur.ended) {
             const dur = player.getDuration(), t = player.getCurrentTime();
-            if (dur > 0 && t >= dur - 3) {
-              cur.ended = true;
-              advance(db, ref, { index: cur.index, startedAt: cur.startedAt });
-            }
+            if (dur > 0 && t >= dur - 3) finish(dur);
+          }
+          // Came back after the item should already have ended: catch up to the scheduled item.
+          if ((e.data === 1 || e.data === 5) && cur && !cur.ended) {
+            const dur = player.getDuration();
+            if (dur > 0 && elapsed(cur) >= dur + 1) finish(dur);
           }
         }
       }
