@@ -183,6 +183,7 @@ export function createTV({ root, offEl, muted = false }) {
       events: {
         onReady: () => {
           ready = true;
+          try { player.getIframe().setAttribute("allow", "autoplay; encrypted-media; picture-in-picture; fullscreen"); } catch (e) {}
           if (muted) player.mute(); else player.unMute();
           cur = null;
           if (last) update(last);
@@ -207,6 +208,20 @@ export function createTV({ root, offEl, muted = false }) {
       }
     });
   }
+
+  // If the browser did not start the video (or it is cued and waiting), start it again
+  setInterval(() => {
+    if (!player || !ready || !cur || !cur.videoId || cur.done) return;
+    const st = player.getPlayerState();
+    if (st === -1 || st === 5 || st === 2) {
+      log("starting " + cur.videoId + " (state " + st + ")");
+      try { player.playVideo(); } catch (e) {}
+      // Still not started after a retry: start muted so the picture plays; the sound button turns it back on
+      if (cur.tries = (cur.tries || 0) + 1, cur.tries >= 2) { try { player.mute(); player.playVideo(); } catch (e) {} }
+    } else {
+      cur.tries = 0;
+    }
+  }, 2000);
 
   return {
     start() {
