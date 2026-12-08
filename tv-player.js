@@ -1,5 +1,4 @@
-import { runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { parseLink, cleanState } from "./common.js";
+import { parseLink } from "./common.js";
 
 let apiPromise = null;
 function loadYouTubeAPI() {
@@ -15,53 +14,10 @@ function loadYouTubeAPI() {
   return apiPromise;
 }
 
-const elapsed = c => Math.max(0, (Date.now() - c.startedAt) / 1000);
-
 // Length of each YouTube video in seconds, learned on this device (videoId -> seconds)
 const durs = {};
 
-// Which programme is on air right now, following the playlist as a repeating schedule.
-// Needs every programme's length. Returns null otherwise.
-export function locate(s, now = Date.now()) {
-  const n = s.playlist.length;
-  if (!s.playing || n === 0 || s.playlist.some(x => !(x.dur > 0))) return null;
-  const total = s.playlist.reduce((a, x) => a + x.dur, 0);
-  let rem = ((now - s.startedAt) / 1000) % total;
-  if (rem < 0) rem += total;
-  let idx = s.index;
-  for (let k = 0; k <= n; k++) {
-    if (rem < s.playlist[idx].dur) break;
-    rem -= s.playlist[idx].dur;
-    idx = (idx + 1) % n;
-  }
-  return { index: idx, startedAt: Math.round(now - rem * 1000) };
-}
-
-// Moves the shared schedule, only if nobody has moved it since we read it.
-async function moveTo(db, ref, stale, target) {
-  try {
-    await runTransaction(db, async tx => {
-      const snap = await tx.get(ref);
-      const d = cleanState(snap.exists() ? snap.data() : null);
-      if (!d.playing || d.index !== stale.index || d.startedAt !== stale.startedAt) return;
-      tx.update(ref, { index: target.index, startedAt: target.startedAt });
-    });
-  } catch (e) { /* another client already moved it */ }
-}
-
-// Moves to the next programme at its scheduled start time, when the current one has ended.
-async function advance(db, ref, ended) {
-  try {
-    await runTransaction(db, async tx => {
-      const snap = await tx.get(ref);
-      const d = cleanState(snap.exists() ? snap.data() : null);
-      if (!d.playing || d.playlist.length === 0 || d.index !== ended.index || d.startedAt !== ended.startedAt) return;
-      tx.update(ref, { index: (d.index + 1) % d.playlist.length, startedAt: ended.scheduled || Date.now() });
-    });
-  } catch (e) { /* another client already moved on */ }
-}
-
-// Learns the length of videos we do not know yet, using a hidden player. Returns true when all are known.
+// Learns the lengths of videos we do not know yet, with hidden players.
 async function learnLengths(ids) {
   await loadYouTubeAPI();
   for (const id of ids) {
@@ -87,74 +43,105 @@ async function learnLengths(ids) {
       setTimeout(finish, 15000);
     });
   }
-  return ids.every(id => durs[id] > 0);
 }
 
-export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onDuration }) {
+// Index of the programme on air at time `now`: the latest one whose start time has passed. -1 if none.
+export function currentIndex(schedule, now = Date.now()) {
+  let idx = -1;
+  for (let i = 0; i < schedule.length; i++) if (schedule[i].start <= now) idx = i;
+  return idx;
+}
+
+// Where a playlist is at time `now`: which item, and at which second. null while some lengths are unknown.
+function playlistPos(items, startMs, now) {
+  const ids = items.map(i => parseLink(i.url).videoId);
+  if (ids.some(id => !(durs[id] > 0))) return null;
+  const len = ids.map(id => durs[id]);
+  const total = len.reduce((a, b) => a + b, 0);
+  let rem = ((now - startMs) / 1000) % total;
+  if (rem < 0) rem += total;
+  let k = 0;
+  for (let guard = 0; guard <= items.length && rem >= len[k]; guard++) {
+    rem -= len[k];
+    k = (k + 1) % items.length;
+  }
+  return { k, startSec: rem };
+}
+
+export function createTV({ root, offEl, muted = false }) {
   const ytWrap = root.querySelector(".yt");
   const fbWrap = root.querySelector(".fb");
   const shield = root.querySelector(".shield");
-  let started = false, player = null, ready = false, cur = null, last = null, fbKey = "";
-  let lastSeek = 0, loads = 0, dbg = null;
-  let joinedOnce = false, probing = false, probeTried = false;
+  let started = false, player = null, ready = false, cur = null, last = null, fbKey = "", probing = false;
 
   function showOff() {
     offEl.hidden = false;
     ytWrap.hidden = true; fbWrap.hidden = true; shield.hidden = true;
-    fbWrap.textContent = ""; fbKey = ""; cur = null;
+    fbWrap.textContent = ""; fbKey = "";
     if (player && ready) { try { player.stopVideo(); } catch (e) {} }
   }
 
-  // Joining late: go straight to the programme that is on air now, without replaying the ones that were missed.
-  function syncToSchedule(s) {
-    if (joinedOnce) return false;
-    const withLengths = {
-      ...s,
-      playlist: s.playlist.map(x => {
-        const p = parseLink(x.url);
-        return { ...x, dur: p && p.kind === "youtube" ? (durs[p.videoId] || 0) : x.dur };
-      })
-    };
-    const t = locate(withLengths);
-    if (!t) return false;          // lengths not all known yet: try again on the next update
-    joinedOnce = true;
-    if (t.index === s.index && Math.abs(t.startedAt - s.startedAt) <= 3000) return false;
-    moveTo(db, ref, { index: s.index, startedAt: s.startedAt }, t);
-    return true;
-  }
+  // Works out what should be on screen right now
+  function plan(s, now) {
+    const idx = currentIndex(s.schedule, now);
+    if (idx < 0) return null;
+    const it = s.schedule[idx];
 
-  function apply(s) {
-    last = s;
-    if (!started) return;
-
-    // Learn lengths in the background, then join the programme that is on air. Playback starts right away.
-    if (s.playing && !joinedOnce && !probeTried && !probing) {
-      const need = [...new Set(s.playlist.map(x => parseLink(x.url))
-        .filter(p => p && p.kind === "youtube").map(p => p.videoId))].filter(id => !(durs[id] > 0));
-      if (need.length) {
-        probing = true;
-        learnLengths(need).then(() => { probing = false; probeTried = true; apply(last); });
-      } else {
-        probeTried = true;
+    if (it.items) {
+      const pos = playlistPos(it.items, it.start, now);
+      if (!pos) {
+        // Lengths still being learned: start the first item, and correct it as soon as they are known
+        return { key: "pl|" + it.start + "|learning", videoId: parseLink(it.items[0].url).videoId, startSec: 0, live: false, item: it, learning: true };
       }
+      return { key: "pl|" + it.start + "|" + pos.k, videoId: parseLink(it.items[pos.k].url).videoId, startSec: pos.startSec < 3 ? 0 : pos.startSec, live: false, item: it, pl: true };
     }
 
-    if (s.playing && syncToSchedule(s)) return;
+    const p = parseLink(it.url);
+    if (!p) return null;
+    if (p.kind === "facebook") return { key: idx + "|" + it.start, fb: p.href, item: it };
+    return {
+      key: idx + "|" + it.start,
+      videoId: p.videoId,
+      startSec: it.live ? 0 : Math.max(0, (now - it.start) / 1000),
+      live: it.live,
+      item: it
+    };
+  }
 
-    const item = s.playlist[s.index];
-    const p = s.playing && item ? parseLink(item.url) : null;
-    if (!p) { showOff(); return; }
+  function loadNow(videoId, startSec, live) {
+    if (!player || !ready) return;
+    const o = { videoId };
+    // Recorded video: start at the right second. Live: join the live stream as it is now.
+    if (!live) o.startSeconds = startSec;
+    player.loadVideoById(o);
+  }
+
+  function update(s) {
+    last = s;
+    if (!started) return;
+    const t = plan(s, Date.now());
+    if (!t) { showOff(); cur = null; return; }
+
+    // Learn playlist lengths in the background, then correct the position
+    if (t.learning && !probing) {
+      probing = true;
+      const ids = [...new Set(t.item.items.map(i => parseLink(i.url).videoId))].filter(id => !(durs[id] > 0));
+      learnLengths(ids).then(() => { probing = false; update(last); });
+    }
+
+    // This recorded programme has finished: stand-by until the next one starts
+    if (cur && cur.key === t.key && cur.done) { showOff(); return; }
     offEl.hidden = true;
 
-    if (p.kind === "facebook") {
-      // Facebook cannot be controlled or synced, so it plays as-is.
+    if (t.fb) {
       if (player && ready) { try { player.pauseVideo(); } catch (e) {} }
-      cur = null;
       ytWrap.hidden = true; shield.hidden = true; fbWrap.hidden = false;
-      if (fbKey !== p.href) {
-        fbKey = p.href; fbWrap.textContent = "";
+      cur = { key: t.key, fb: true, done: false };
+      const key = t.fb + "|" + t.key;
+      if (fbKey !== key) {
+        fbKey = key; fbWrap.textContent = "";
         const f = document.createElement("iframe");
-        f.src = "https://www.facebook.com/plugins/video.php?href=" + encodeURIComponent(p.href) + "&show_text=false&autoplay=true&width=1280";
+        f.src = "https://www.facebook.com/plugins/video.php?href=" + encodeURIComponent(t.fb) + "&show_text=false&autoplay=true&width=1280";
         f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
         f.allowFullscreen = true;
         fbWrap.appendChild(f);
@@ -164,29 +151,10 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
 
     fbWrap.hidden = true; fbWrap.textContent = ""; fbKey = "";
     ytWrap.hidden = false; shield.hidden = false;
-    const key = p.videoId + "|" + s.index + "|" + s.startedAt;
-    if (!cur || cur.key !== key) {
-      cur = { key, videoId: p.videoId, index: s.index, startedAt: s.startedAt, ended: false };
-      load("new item");
+    if (!cur || cur.key !== t.key || cur.fb) {
+      cur = { key: t.key, videoId: t.videoId, live: t.live, done: false, pl: !!t.pl };
+      loadNow(t.videoId, t.startSec, t.live);
     }
-  }
-
-  function load(reason) {
-    if (!player || !ready || !cur) return;
-    loads++;
-    log("load #" + loads + " (" + reason + ") at " + elapsed(cur).toFixed(1) + "s");
-    player.loadVideoById({ videoId: cur.videoId, startSeconds: elapsed(cur) });
-  }
-
-  // Small debug panel, shown only when the page address ends with ?debug=1
-  function log(msg) {
-    if (!/[?&]debug=1/.test(location.search)) return;
-    if (!dbg) {
-      dbg = document.createElement("div");
-      dbg.style.cssText = "position:absolute;left:6px;bottom:6px;z-index:9;font:11px monospace;color:#0f0;background:rgba(0,0,0,.7);padding:4px 6px;border-radius:4px;max-width:90%;pointer-events:none";
-      root.appendChild(dbg);
-    }
-    dbg.textContent = msg;
   }
 
   async function ensurePlayer() {
@@ -204,65 +172,34 @@ export function createTV({ root, offEl, db, ref, muted = false, onRemaining, onD
         onReady: () => {
           ready = true;
           if (muted) player.mute(); else player.unMute();
-          if (last) { cur = null; apply(last); }
+          cur = null;
+          if (last) update(last);
         },
         onStateChange: e => {
-          // Playing, but later than the programme's length: go to the right second, not to 0:00 (once per programme)
-          if (e.data === 1 && cur && !cur.fixed) {
-            cur.fixed = true;
-            const d = player.getDuration();
-            if (d > 0 && elapsed(cur) > d + 2) player.seekTo(elapsed(cur) % d, true);
-          }
-          // Report the length once, so the schedule can follow the playlist
-          if (e.data === 1 && cur && !cur.dd) {
-            cur.dd = true;
-            const d = player.getDuration();
-            if (d > 0) { durs[cur.videoId] = Math.round(d); if (onDuration) onDuration(cur.videoId, Math.round(d)); }
-          }
-          // Ended for real (at the last seconds): move on, starting at the scheduled time
-          if (e.data === 0 && cur && !cur.ended) {
-            const dur = player.getDuration(), t = player.getCurrentTime();
-            if (dur > 0 && t >= dur - 3) {
-              cur.ended = true;
-              advance(db, ref, { index: cur.index, startedAt: cur.startedAt, scheduled: cur.startedAt + Math.round(dur * 1000) });
+          // A recorded video that reaches its end is finished (playlists move on by the clock)
+          if (e.data === 0 && cur && cur.videoId && !cur.live && !cur.done) {
+            cur.done = true;
+            if (last) {
+              if (cur.pl) setTimeout(() => last && update(last), 800);
+              else update(last);
             }
           }
+          // Keep it playing if the browser pauses it
+          if (e.data === 2 && cur && cur.videoId) { try { player.playVideo(); } catch (err) {} }
         }
       }
     });
   }
-
-  // No seeking while playing. The only correction is resuming if the video has paused.
-  setInterval(() => {
-    if (player && ready && cur) log("state " + player.getPlayerState() + " t=" + player.getCurrentTime().toFixed(1) + " loads=" + loads);
-    if (!player || !ready || !cur || !last || !last.playing) return;
-    const st = player.getPlayerState();
-    if (st === 1 || st === 3 || st === 0) return;
-    if (st === -1 && elapsed(cur) < 4) return;
-    player.playVideo();
-  }, 3000);
-
-  // Tells the page how many seconds are left on the current programme (NEXT shows in the last 30 seconds)
-  setInterval(() => {
-    if (!onRemaining) return;
-    if (!player || !ready || !cur || !last || !last.playing) { onRemaining(null); return; }
-    const dur = player.getDuration();
-    if (dur > 0) onRemaining(dur - elapsed(cur));
-  }, 1000);
 
   return {
     start() {
       if (started) return;
       started = true;
       ensurePlayer();
-      if (last) apply(last);
+      if (last) update(last);
     },
-    unmute() {
-      if (player && ready) { try { player.unMute(); } catch (e) {} }
-    },
-    isMuted() {
-      return !(player && ready) || player.isMuted();
-    },
-    update: apply
+    unmute() { if (player && ready) { try { player.unMute(); } catch (e) {} } },
+    isMuted() { return !(player && ready) || player.isMuted(); },
+    update
   };
 }
