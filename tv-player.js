@@ -74,6 +74,17 @@ export function createTV({ root, offEl, muted = false }) {
   const shield = root.querySelector(".shield");
   let started = false, player = null, ready = false, cur = null, last = null, fbKey = "", probing = false;
 
+  let dbg = null;
+  function log(msg) {
+    if (!/[?&]debug=1/.test(location.search)) return;
+    if (!dbg) {
+      dbg = document.createElement("div");
+      dbg.style.cssText = "position:absolute;left:6px;bottom:6px;z-index:9;font:11px monospace;color:#0f0;background:rgba(0,0,0,.75);padding:4px 6px;border-radius:4px;max-width:92%;white-space:pre-wrap;pointer-events:none";
+      root.appendChild(dbg);
+    }
+    dbg.textContent = msg;
+  }
+
   function showOff() {
     offEl.hidden = false;
     ytWrap.hidden = true; fbWrap.hidden = true; shield.hidden = true;
@@ -112,7 +123,8 @@ export function createTV({ root, offEl, muted = false }) {
     if (!player || !ready) return;
     const o = { videoId };
     // Recorded video: start at the right second. Live: join the live stream as it is now.
-    if (!live) o.startSeconds = startSec;
+    if (!live) o.startSeconds = Math.max(0, Math.round(startSec || 0));
+    log("playing " + videoId + " from " + (o.startSeconds || 0) + "s");
     player.loadVideoById(o);
   }
 
@@ -174,6 +186,11 @@ export function createTV({ root, offEl, muted = false }) {
           if (muted) player.mute(); else player.unMute();
           cur = null;
           if (last) update(last);
+        },
+        onError: e => {
+          // 2 = bad link, 100 = removed or private, 101/150 = the owner does not allow it on other sites
+          log("YouTube error " + e.data + " on " + (cur && cur.videoId));
+          if (cur) { cur.done = true; if (last) update(last); }
         },
         onStateChange: e => {
           // A recorded video that reaches its end is finished (playlists move on by the clock)
