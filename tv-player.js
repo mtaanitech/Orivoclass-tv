@@ -111,14 +111,15 @@ export function createTV({ root, offEl, muted = false }) {
     if (it.items) {
       const n = it.items.length;
       if (pl.entryStart !== it.start) {
-        // First time we see this playlist: join it where it is now
+        // First time we see this playlist: join it where it is now.
+        // Until every length is known we do NOT start it, so it never restarts from video 1.
         const pos = playlistPos(it.items, it.start, now);
+        if (!pos) return { hold: true, item: it };
         pl.entryStart = it.start;
-        pl.n = n;
-        pl.learning = !pos;
-        pl.k = pos ? pos.k : 0;
-        pl.anchor = pos ? now - pos.startSec * 1000 : now;
+        pl.k = pos.k;
+        pl.anchor = now - pos.startSec * 1000;
       }
+      pl.n = n;
       if (pl.k >= n) pl.k = 0;
       const vid = parseLink(it.items[pl.k].url).videoId;
       const nk = (pl.k + 1) % n;
@@ -201,10 +202,14 @@ export function createTV({ root, offEl, muted = false }) {
     }
     if (!t) { showOff(); cur = null; return; }
 
-    if (t.learning && !probing) {
-      probing = true;
-      const ids = [...new Set(t.item.items.map(i => parseLink(i.url).videoId))];
-      learnLengths(ids).then(() => { probing = false; update(last); });
+    if (t.hold) {
+      // Waiting for lengths to be known: keep the screen as it is, do not start anything yet
+      if (!probing) {
+        probing = true;
+        const ids = [...new Set(t.item.items.map(i => parseLink(i.url).videoId))];
+        learnLengths(ids).then(() => { probing = false; update(last); });
+      }
+      return;
     }
 
     if (t.fb) {
