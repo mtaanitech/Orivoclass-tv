@@ -144,7 +144,15 @@ function render() {
     t.append(b, s);
     const bt = document.createElement("div"); bt.className = "b";
     const play = document.createElement("button"); play.className = "sm pri"; play.textContent = "▶ Play";
-    play.onclick = () => playItemNow(it.url, it.title);
+    play.onclick = () => {
+      // Start the playlist from this video, now. The rest of the playlist follows it.
+      const e = playlistEntry();
+      if (!e) return;
+      e.items = e.items.slice(i).concat(e.items.slice(0, i));
+      e.start = Date.now();
+      state.schedule.sort((x, y) => x.start - y.start);
+      render(); save($("plMsg"), "Playlist started from this video ✓");
+    };
     const rm = document.createElement("button"); rm.className = "sm dng"; rm.textContent = "Remove";
     rm.onclick = () => { pe.items.splice(i, 1); cleanPlaylist(); render(); save($("plMsg"), "Removed ✓"); };
     bt.append(play, rm); li.append(t, bt); pl.appendChild(li);
