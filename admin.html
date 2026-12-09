@@ -34,34 +34,36 @@
       </div>
     </div>
 
+    <!-- Add a video: play now, schedule it, or add it to the playlist -->
     <section class="card">
-      <h3>Playlist (plays by itself, repeats from the first video)</h3>
-      <p class="hint">One YouTube link per line. Videos play one after another, and when the last one ends, the first one starts again.</p>
-      <label for="plist">Playlist links</label>
-      <textarea id="plist" rows="6" placeholder="https://www.youtube.com/watch?v=…&#10;https://www.youtube.com/watch?v=…" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#07102a;color:var(--ink);font-size:16px"></textarea>
-      <div class="row"><button class="pri" id="savePl">Save playlist</button></div>
-      <div class="msg" id="plMsg"></div>
-    </section>
-
-    <section class="card">
-      <h3>Play something now, or schedule it</h3>
-      <p class="hint">This stops the playlist and plays this item. When it ends, the playlist goes on by itself.</p>
+      <h3>Add a video</h3>
       <label for="url">YouTube or Facebook link</label>
       <input type="url" id="url" placeholder="https://www.youtube.com/watch?v=… or a Facebook / live link" autocomplete="off">
       <label for="title">Title (fills automatically for YouTube)</label>
       <input type="text" id="title" autocomplete="off">
-      <label for="when">Start time (leave empty to play now)</label>
+      <label for="when">Start time (only for Schedule)</label>
       <input type="datetime-local" id="when">
       <label style="display:flex;align-items:center;gap:8px;margin-top:14px">
         <input type="checkbox" id="live" style="width:auto"> This is a LIVE stream (no fixed length)
       </label>
       <div class="row">
-        <button class="pri" id="playNow">Play now</button>
+        <button class="pri" id="playNow">▶ Play now</button>
         <button id="schedule">Schedule</button>
+        <button id="addPl">+ Add to playlist</button>
       </div>
       <div class="msg" id="msg"></div>
     </section>
 
+    <!-- Playlist: plays by itself and repeats from the first video -->
+    <section class="card">
+      <h3>Playlist</h3>
+      <p class="hint">Plays by itself, one video after another, and starts again from the first when the last one ends. Press ▶ on any video to play it now; the playlist continues after it.</p>
+      <ul id="plList"></ul>
+      <div class="empty" id="plEmpty">Playlist is empty. Add videos with "+ Add to playlist".</div>
+      <div class="msg" id="plMsg"></div>
+    </section>
+
+    <!-- Scheduled: videos that start at a set time -->
     <section class="card">
       <h3>Scheduled</h3>
       <ul id="queue"></ul>
@@ -96,60 +98,82 @@ let state = cleanState(null), unsub = null, tv = null;
 
 function note(el, text, err) { el.textContent = text; el.className = "msg" + (err ? " err" : ""); }
 
-function save(onOk) {
+function save(msgEl, text) {
   const data = JSON.parse(JSON.stringify(state));
-  setDoc(ref, data).then(() => { if (onOk) onOk(); })
-    .catch(e => note($("msg"), "Could not save: " + (e.code === "permission-denied" ? "this account is not the admin." : e.message), true));
+  setDoc(ref, data).then(() => { if (msgEl) note(msgEl, text || "Saved ✓"); })
+    .catch(e => note(msgEl || $("msg"), "Could not save: " + (e.code === "permission-denied" ? "this account is not the admin." : e.message), true));
 }
 
 function fmt(t) { return new Date(t).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }); }
 
-// The playlist is the entry that starts at time 0 (always on air unless something is scheduled)
-function playlistEntry() { return state.schedule.find(x => Array.isArray(x.items)); }
+// The playlist is the entry that starts at time 0
+function playlistEntry() { return state.schedule.find(x => Array.isArray(x.items)) || null; }
+function cleanPlaylist() {
+  const pe = playlistEntry();
+  if (pe && pe.items.length === 0) state.schedule = state.schedule.filter(x => x !== pe);
+}
+function ensurePlaylist() {
+  let pe = playlistEntry();
+  if (!pe) { pe = { title: "Playlist", start: 0, items: [] }; state.schedule.push(pe); }
+  return pe;
+}
+
+// Each button on a video: ▶ plays it now, and the playlist (or the schedule) carries on after it
+function playItemNow(url, title) {
+  state.schedule.push({ url, title: title || "Programme", start: Date.now(), live: false });
+  state.schedule.sort((a, b) => a.start - b.start);
+  render(); save($("msg"), "Playing now ✓");
+}
 
 function render() {
   const now = Date.now();
   const idx = currentIndex(state.schedule, now);
+  const onAirItem = idx >= 0 ? state.schedule[idx] : null;
   $("offName").textContent = state.name;
   if (document.activeElement !== $("sname")) $("sname").value = state.name;
   if (document.activeElement !== $("ticker")) $("ticker").value = state.ticker;
-  if (document.activeElement !== $("plist")) {
-    const pe = playlistEntry();
-    $("plist").value = pe ? pe.items.map(i => i.url).join("\n") : "";
-  }
 
+  // Playlist list
+  const pe = playlistEntry();
+  const pl = $("plList"); pl.textContent = "";
+  (pe ? pe.items : []).forEach((it, i) => {
+    const li = document.createElement("li");
+    const t = document.createElement("div"); t.className = "t";
+    const b = document.createElement("b"); b.textContent = (i + 1) + ". " + (it.title || "Video");
+    const s = document.createElement("small"); s.textContent = it.url;
+    t.append(b, s);
+    const bt = document.createElement("div"); bt.className = "b";
+    const play = document.createElement("button"); play.className = "sm pri"; play.textContent = "▶ Play";
+    play.onclick = () => playItemNow(it.url, it.title);
+    const rm = document.createElement("button"); rm.className = "sm dng"; rm.textContent = "Remove";
+    rm.onclick = () => { pe.items.splice(i, 1); cleanPlaylist(); render(); save($("plMsg"), "Removed ✓"); };
+    bt.append(play, rm); li.append(t, bt); pl.appendChild(li);
+  });
+  $("plEmpty").hidden = !!(pe && pe.items.length);
+
+  // Scheduled list
   const q = $("queue"); q.textContent = "";
   const shown = state.schedule.map((it, i) => ({ it, i })).filter(x => !Array.isArray(x.it.items) && x.it.start > 0);
   shown.forEach(({ it, i }) => {
-    const on = i === idx;
+    const on = onAirItem === it;
     const li = document.createElement("li");
     if (on) li.className = "on";
     const t = document.createElement("div"); t.className = "t";
     const b = document.createElement("b");
     b.textContent = (on ? "▶ ON AIR · " : "") + (it.title || "Programme") + (it.live ? " · LIVE" : "");
-    const s = document.createElement("small");
-    s.textContent = fmt(it.start) + " · " + it.url;
+    const s = document.createElement("small"); s.textContent = fmt(it.start) + " · " + it.url;
     t.append(b, s);
     const bt = document.createElement("div"); bt.className = "b";
+    const play = document.createElement("button"); play.className = "sm pri"; play.textContent = "▶ Play";
+    play.onclick = () => { it.start = Date.now(); state.schedule.sort((a, b) => a.start - b.start); render(); save($("msg"), "Playing now ✓"); };
     const del = document.createElement("button"); del.className = "sm dng"; del.textContent = "Delete";
     del.onclick = () => { state.schedule.splice(i, 1); render(); save(); };
-    bt.append(del); li.append(t, bt); q.appendChild(li);
+    bt.append(play, del); li.append(t, bt); q.appendChild(li);
   });
   $("qEmpty").hidden = shown.length > 0;
+
   if (tv) tv.update(state);
 }
-
-$("savePl").onclick = () => {
-  const lines = $("plist").value.split(/\n+/).map(x => x.trim()).filter(Boolean);
-  if (lines.some(u => { const p = parseLink(u); return !p || p.kind !== "youtube"; })) {
-    note($("plMsg"), "Every playlist line must be a YouTube link.", true); return;
-  }
-  state.schedule = state.schedule.filter(x => !Array.isArray(x.items));
-  if (lines.length) state.schedule.push({ title: "Playlist", start: 0, items: lines.map(url => ({ url, title: "" })) });
-  state.schedule.sort((a, b) => a.start - b.start);
-  render();
-  save(() => note($("plMsg"), "Playlist saved ✓"));
-};
 
 // Title fills in automatically from a YouTube link. Typing in the title box stops that.
 let fillTimer = null;
@@ -169,22 +193,39 @@ $("url").addEventListener("input", () => {
 });
 $("title").addEventListener("input", () => { $("title").dataset.auto = "0"; });
 
-function addItem(startMs) {
-  const url = $("url").value.trim();
-  if (!parseLink(url)) { note($("msg"), "That link is not supported. Use a YouTube or Facebook link.", true); return; }
-  state.schedule.push({ url, title: $("title").value.trim() || "Programme", start: startMs, live: $("live").checked });
-  state.schedule.sort((a, b) => a.start - b.start);
-  $("url").value = ""; $("title").value = ""; $("title").dataset.auto = "0"; $("when").value = ""; $("live").checked = false;
-  render();
-  save(() => note($("msg"), "Saved ✓"));
+function clearForm() {
+  $("url").value = ""; $("title").value = ""; $("title").dataset.auto = "0";
+  $("when").value = ""; $("live").checked = false;
 }
 
-$("playNow").onclick = () => addItem(Date.now());
+function checkLink() {
+  const url = $("url").value.trim();
+  if (!parseLink(url)) { note($("msg"), "That link is not supported. Use a YouTube or Facebook link.", true); return null; }
+  return url;
+}
+
+$("playNow").onclick = () => {
+  const url = checkLink(); if (!url) return;
+  state.schedule.push({ url, title: $("title").value.trim() || "Programme", start: Date.now(), live: $("live").checked });
+  state.schedule.sort((a, b) => a.start - b.start);
+  clearForm(); render(); save($("msg"), "Playing now ✓");
+};
+
 $("schedule").onclick = () => {
-  const w = $("when").value;
-  const t = w ? new Date(w).getTime() : NaN;
+  const url = checkLink(); if (!url) return;
+  const w = $("when").value, t = w ? new Date(w).getTime() : NaN;
   if (!w || isNaN(t)) { note($("msg"), "Choose a start time first.", true); return; }
-  addItem(t);
+  state.schedule.push({ url, title: $("title").value.trim() || "Programme", start: t, live: $("live").checked });
+  state.schedule.sort((a, b) => a.start - b.start);
+  clearForm(); render(); save($("msg"), "Scheduled ✓");
+};
+
+$("addPl").onclick = () => {
+  const url = checkLink(); if (!url) return;
+  const p = parseLink(url);
+  if (p.kind !== "youtube") { note($("msg"), "Playlist accepts YouTube links only.", true); return; }
+  ensurePlaylist().items.push({ url, title: $("title").value.trim() || "Video" });
+  clearForm(); render(); save($("msg"), "Added to playlist ✓");
 };
 
 $("sname").onchange = () => { state.name = $("sname").value.trim() || "Orivoclass Tv"; render(); save(); };
