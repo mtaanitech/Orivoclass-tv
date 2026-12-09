@@ -7,7 +7,6 @@ export function parseLink(raw) {
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
   const h = u.hostname.toLowerCase().replace(/^(www\.|m\.|web\.)/, "");
   const idOk = s => /^[\w-]{11}$/.test(s || "");
-
   if (h === "youtu.be" || h === "youtube.com" || h === "youtube-nocookie.com") {
     const p = u.pathname.split("/").filter(Boolean);
     let id = h === "youtu.be" ? p[0] : u.searchParams.get("v");
@@ -21,25 +20,32 @@ export function parseLink(raw) {
   return null;
 }
 
-// Converts the Firestore document into a clean, safe state object.
-// dur = length of each programme in seconds (0 means not known yet).
+const isYT = u => { const p = parseLink(u); return !!p && p.kind === "youtube"; };
+
+// Clean schedule. Each entry has a start time (ms) and is one of:
+//   a single video:  { url, title, start, live }
+//   a playlist:      { title, start, items: [{ url, title }] }  (YouTube links only, plays in a loop)
 export function cleanState(d) {
   d = d || {};
-  const playlist = Array.isArray(d.playlist)
-    ? d.playlist.filter(x => x && typeof x.url === "string" && parseLink(x.url))
-        .map(x => ({
-          url: x.url,
-          title: typeof x.title === "string" ? x.title : "",
-          dur: typeof x.dur === "number" && x.dur > 0 ? x.dur : 0
-        }))
+  const schedule = Array.isArray(d.schedule)
+    ? d.schedule
+        .filter(x => x && typeof x.start === "number" && (
+          (typeof x.url === "string" && parseLink(x.url)) ||
+          (Array.isArray(x.items) && x.items.length > 0 && x.items.every(i => i && isYT(i.url)))
+        ))
+        .map(x => Array.isArray(x.items) && x.items.length > 0
+          ? {
+              title: typeof x.title === "string" ? x.title : "Playlist",
+              start: x.start,
+              live: false,
+              items: x.items.filter(i => i && isYT(i.url)).map(i => ({ url: i.url, title: typeof i.title === "string" ? i.title : "" }))
+            }
+          : { url: x.url, title: typeof x.title === "string" ? x.title : "", start: x.start, live: x.live === true })
+        .sort((a, b) => a.start - b.start)
     : [];
-  const index = Number.isInteger(d.index) && d.index >= 0 && d.index < playlist.length ? d.index : 0;
   return {
     name: typeof d.name === "string" && d.name ? d.name : STATION_NAME,
     ticker: typeof d.ticker === "string" ? d.ticker : "",
-    playlist,
-    index,
-    startedAt: typeof d.startedAt === "number" ? d.startedAt : 0,
-    playing: d.playing === true && playlist.length > 0
+    schedule
   };
 }
