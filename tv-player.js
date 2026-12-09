@@ -40,7 +40,8 @@ async function learnLengths(ids) {
           onError: finish
         }
       });
-      setTimeout(finish, 15000);
+      // If YouTube does not report a length in time, use an estimate so the playlist keeps running
+      setTimeout(() => { if (!(durs[id] > 0)) durs[id] = 300; finish(); }, 15000);
     });
   }
 }
