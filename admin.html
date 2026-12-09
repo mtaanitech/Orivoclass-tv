@@ -35,35 +35,37 @@
     </div>
 
     <section class="card">
-      <h3>Add a programme to the schedule</h3>
+      <h3>Playlist (plays by itself, repeats from the first video)</h3>
+      <p class="hint">One YouTube link per line. Videos play one after another, and when the last one ends, the first one starts again.</p>
+      <label for="plist">Playlist links</label>
+      <textarea id="plist" rows="6" placeholder="https://www.youtube.com/watch?v=…&#10;https://www.youtube.com/watch?v=…" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#07102a;color:var(--ink);font-size:16px"></textarea>
+      <div class="row"><button class="pri" id="savePl">Save playlist</button></div>
+      <div class="msg" id="plMsg"></div>
+    </section>
+
+    <section class="card">
+      <h3>Play something now, or schedule it</h3>
+      <p class="hint">This stops the playlist and plays this item. When it ends, the playlist goes on by itself.</p>
       <label for="url">YouTube or Facebook link</label>
-      <input type="url" id="url" placeholder="https://www.youtube.com/watch?v=… or a Facebook video / live link" autocomplete="off">
-      <label for="title">Programme title (fills automatically for YouTube)</label>
+      <input type="url" id="url" placeholder="https://www.youtube.com/watch?v=… or a Facebook / live link" autocomplete="off">
+      <label for="title">Title (fills automatically for YouTube)</label>
       <input type="text" id="title" autocomplete="off">
-      <label for="when">Start time (leave empty to start now)</label>
+      <label for="when">Start time (leave empty to play now)</label>
       <input type="datetime-local" id="when">
       <label style="display:flex;align-items:center;gap:8px;margin-top:14px">
         <input type="checkbox" id="live" style="width:auto"> This is a LIVE stream (no fixed length)
       </label>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:10px">
-        <input type="checkbox" id="isPl" style="width:auto"> This is a PLAYLIST (plays one after another, then repeats)
-      </label>
-      <div id="plBox" hidden>
-        <label for="plist">Playlist: one YouTube link per line</label>
-        <textarea id="plist" rows="5" placeholder="https://www.youtube.com/watch?v=…&#10;https://www.youtube.com/watch?v=…" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#07102a;color:var(--ink);font-size:16px"></textarea>
-      </div>
       <div class="row">
-        <button class="pri" id="add">Add to schedule</button>
-        <button id="now">Start now</button>
+        <button class="pri" id="playNow">Play now</button>
+        <button id="schedule">Schedule</button>
       </div>
       <div class="msg" id="msg"></div>
     </section>
 
     <section class="card">
-      <h3>Schedule</h3>
-      <p class="hint">Each programme starts at its time. A recorded video that finishes shows stand-by until the next one. A live stream runs until the next programme starts.</p>
+      <h3>Scheduled</h3>
       <ul id="queue"></ul>
-      <div class="empty" id="qEmpty">No programmes yet.</div>
+      <div class="empty" id="qEmpty">Nothing scheduled.</div>
     </section>
 
     <section class="card">
@@ -71,7 +73,7 @@
       <label for="sname">Station name</label>
       <input type="text" id="sname" maxlength="60">
       <label for="ticker">LATEST messages: each one shows still for 10 seconds. Separate with |</label>
-      <input type="text" id="ticker" maxlength="300" placeholder="e.g. Evening News at 8PM | Stay tuned | Visit our website">
+      <input type="text" id="ticker" maxlength="300" placeholder="e.g. Evening News at 8PM | Stay tuned">
       <div class="row"><button class="dng" id="signout">Sign out</button></div>
     </section>
   </div>
@@ -92,15 +94,18 @@ const ref = doc(db, "tv", "state");
 
 let state = cleanState(null), unsub = null, tv = null;
 
-function note(text, err) { const m = $("msg"); m.textContent = text; m.className = "msg" + (err ? " err" : ""); }
+function note(el, text, err) { el.textContent = text; el.className = "msg" + (err ? " err" : ""); }
 
-function save() {
+function save(onOk) {
   const data = JSON.parse(JSON.stringify(state));
-  setDoc(ref, data).then(() => note("Saved ✓"))
-    .catch(e => note("Could not save: " + (e.code === "permission-denied" ? "this account is not the admin." : e.message), true));
+  setDoc(ref, data).then(() => { if (onOk) onOk(); })
+    .catch(e => note($("msg"), "Could not save: " + (e.code === "permission-denied" ? "this account is not the admin." : e.message), true));
 }
 
 function fmt(t) { return new Date(t).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }); }
+
+// The playlist is the entry that starts at time 0 (always on air unless something is scheduled)
+function playlistEntry() { return state.schedule.find(x => Array.isArray(x.items)); }
 
 function render() {
   const now = Date.now();
@@ -108,27 +113,43 @@ function render() {
   $("offName").textContent = state.name;
   if (document.activeElement !== $("sname")) $("sname").value = state.name;
   if (document.activeElement !== $("ticker")) $("ticker").value = state.ticker;
+  if (document.activeElement !== $("plist")) {
+    const pe = playlistEntry();
+    $("plist").value = pe ? pe.items.map(i => i.url).join("\n") : "";
+  }
 
   const q = $("queue"); q.textContent = "";
-  state.schedule.forEach((it, i) => {
+  const shown = state.schedule.map((it, i) => ({ it, i })).filter(x => !Array.isArray(x.it.items) && x.it.start > 0);
+  shown.forEach(({ it, i }) => {
     const on = i === idx;
     const li = document.createElement("li");
     if (on) li.className = "on";
     const t = document.createElement("div"); t.className = "t";
     const b = document.createElement("b");
-    const pl = Array.isArray(it.items);
-    b.textContent = (on ? "▶ ON AIR · " : "") + (it.title || "Programme") + (pl ? " · PLAYLIST" : it.live ? " · LIVE" : "");
+    b.textContent = (on ? "▶ ON AIR · " : "") + (it.title || "Programme") + (it.live ? " · LIVE" : "");
     const s = document.createElement("small");
-    s.textContent = fmt(it.start) + " · " + (pl ? it.items.length + " videos, repeating" : it.url);
+    s.textContent = fmt(it.start) + " · " + it.url;
     t.append(b, s);
     const bt = document.createElement("div"); bt.className = "b";
     const del = document.createElement("button"); del.className = "sm dng"; del.textContent = "Delete";
     del.onclick = () => { state.schedule.splice(i, 1); render(); save(); };
     bt.append(del); li.append(t, bt); q.appendChild(li);
   });
-  $("qEmpty").hidden = state.schedule.length > 0;
+  $("qEmpty").hidden = shown.length > 0;
   if (tv) tv.update(state);
 }
+
+$("savePl").onclick = () => {
+  const lines = $("plist").value.split(/\n+/).map(x => x.trim()).filter(Boolean);
+  if (lines.some(u => { const p = parseLink(u); return !p || p.kind !== "youtube"; })) {
+    note($("plMsg"), "Every playlist line must be a YouTube link.", true); return;
+  }
+  state.schedule = state.schedule.filter(x => !Array.isArray(x.items));
+  if (lines.length) state.schedule.push({ title: "Playlist", start: 0, items: lines.map(url => ({ url, title: "" })) });
+  state.schedule.sort((a, b) => a.start - b.start);
+  render();
+  save(() => note($("plMsg"), "Playlist saved ✓"));
+};
 
 // Title fills in automatically from a YouTube link. Typing in the title box stops that.
 let fillTimer = null;
@@ -149,33 +170,22 @@ $("url").addEventListener("input", () => {
 $("title").addEventListener("input", () => { $("title").dataset.auto = "0"; });
 
 function addItem(startMs) {
-  const title = $("title").value.trim();
-  if ($("isPl").checked) {
-    const items = $("plist").value.split(/\n+/).map(x => x.trim()).filter(Boolean);
-    if (!items.length || items.some(u => { const p = parseLink(u); return !p || p.kind !== "youtube"; })) {
-      note("Every playlist line must be a YouTube link.", true); return;
-    }
-    state.schedule.push({ title: title || "Playlist", start: startMs, items: items.map(url => ({ url, title: "" })) });
-    $("plist").value = ""; $("isPl").checked = false; $("plBox").hidden = true;
-  } else {
-    const url = $("url").value.trim();
-    if (!parseLink(url)) { note("That link is not supported. Use a YouTube or Facebook link.", true); return; }
-    state.schedule.push({ url, title: title || "Programme", start: startMs, live: $("live").checked });
-    $("url").value = "";
-  }
+  const url = $("url").value.trim();
+  if (!parseLink(url)) { note($("msg"), "That link is not supported. Use a YouTube or Facebook link.", true); return; }
+  state.schedule.push({ url, title: $("title").value.trim() || "Programme", start: startMs, live: $("live").checked });
   state.schedule.sort((a, b) => a.start - b.start);
-  $("title").value = ""; $("title").dataset.auto = "0"; $("when").value = ""; $("live").checked = false;
-  render(); save();
+  $("url").value = ""; $("title").value = ""; $("title").dataset.auto = "0"; $("when").value = ""; $("live").checked = false;
+  render();
+  save(() => note($("msg"), "Saved ✓"));
 }
 
-$("add").onclick = () => {
+$("playNow").onclick = () => addItem(Date.now());
+$("schedule").onclick = () => {
   const w = $("when").value;
-  const t = w ? new Date(w).getTime() : Date.now();
-  if (!w || isNaN(t)) { addItem(Date.now()); return; }
+  const t = w ? new Date(w).getTime() : NaN;
+  if (!w || isNaN(t)) { note($("msg"), "Choose a start time first.", true); return; }
   addItem(t);
 };
-$("now").onclick = () => addItem(Date.now());
-$("isPl").onchange = () => { $("plBox").hidden = !$("isPl").checked; };
 
 $("sname").onchange = () => { state.name = $("sname").value.trim() || "Orivoclass Tv"; render(); save(); };
 $("ticker").onchange = () => { state.ticker = $("ticker").value.trim(); render(); save(); };
@@ -195,10 +205,10 @@ onAuthStateChanged(auth, user => {
     if (!tv) { tv = createTV({ root: $("tv"), offEl: $("offair"), muted: true }); tv.start(); }
     unsub = onSnapshot(ref,
       snap => { state = cleanState(snap.exists() ? snap.data() : null); render(); },
-      () => note("Could not read the schedule.", true));
+      () => note($("msg"), "Could not read the schedule.", true));
   }
 });
-setInterval(() => { if (state && !$("panel").hidden) render(); }, 1000);
+setInterval(() => { if (!$("panel").hidden) render(); }, 1000);
 </script>
 </body>
 </html>
