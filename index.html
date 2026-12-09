@@ -27,7 +27,6 @@
       <div class="off-air" id="offair"><b id="offName">Orivoclass Tv</b><span id="offMsg">PLEASE STAND BY · WE WILL BE BACK SHORTLY</span></div>
       <button class="sndbtn" id="snd" type="button" hidden>🔇 Washa sauti</button>
       <button class="tvfs" id="fs" type="button" aria-label="Fullscreen">⛶</button>
-      <button class="gate" id="gate" type="button"><span class="play">▶</span><b>BOFYA KUANZA TV</b></button>
     </div>
   </div>
 
@@ -64,34 +63,18 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { parseLink, cleanState } from "./common.js";
-import { createTV } from "./tv-player.js";
+import { createTV, currentIndex } from "./tv-player.js";
 
 const $ = id => document.getElementById(id);
 const db = getFirestore(initializeApp(firebaseConfig));
 const ref = doc(db, "tv", "state");
 
 let current = cleanState(null);
+const tv = createTV({ root: $("tv"), offEl: $("offair"), muted: true });
 
-// NEXT appears only during the last 30 seconds of the programme on air
-const tv = createTV({
-  root: $("tv"), offEl: $("offair"), db, ref, muted: true,
-  onRemaining: rem => {
-    const show = rem !== null && rem <= 30 && current.playing && current.playlist.length > 0;
-    $("next").classList.toggle("on", show);
-  }
-});
-
-// Plays straight away (muted, as browsers require). The first tap anywhere turns the sound on. No button needed.
-$("gate").hidden = true;
-tv.start();
-// Sound button: shown only while the sound is off. Tapping it turns the sound on and the button disappears.
-$("snd").onclick = () => tv.unmute();
-setInterval(() => { $("snd").hidden = !tv.isMuted(); }, 500);
-$("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
-
-// Scrolling lines: a short line stays still. A long line loops without any blank gap, at a steady speed (60px per second).
-function setLoop(el, text, box, always) {
-  const key = text + "|" + box.clientWidth + "|" + !!always;
+// Scrolling line for NOW: still if short, seamless loop if long
+function setLoop(el, text, box) {
+  const key = text + "|" + box.clientWidth;
   if (el.dataset.k === key) return;
   el.dataset.k = key;
   el.textContent = "";
@@ -100,7 +83,7 @@ function setLoop(el, text, box, always) {
   el.appendChild(probe);
   const tw = probe.offsetWidth;
   el.textContent = "";
-  if (!always && tw <= box.clientWidth) { el.textContent = text; return; }
+  if (tw <= box.clientWidth) { el.textContent = text; return; }
   const unit = tw + 60;
   const copies = Math.max(2, Math.ceil(box.clientWidth / unit) + 1);
   const run = document.createElement("span");
@@ -116,7 +99,7 @@ function setLoop(el, text, box, always) {
   el.appendChild(run);
 }
 
-// LATEST: each message stays still for 10 seconds, then the next one appears. Messages are separated by |
+// LATEST: each message stays still for 10 seconds; messages are separated by |
 let tickMsgs = [], tickIdx = 0, tickKey = "";
 function showTick() {
   const el = $("tickText");
@@ -138,35 +121,27 @@ setInterval(() => { if (tickMsgs.length > 1) { tickIdx = (tickIdx + 1) % tickMsg
 
 function render(s) {
   current = s;
-  const item = s.playlist[s.index];
-  const p = s.playing && item ? parseLink(item.url) : null;
+  const now = Date.now();
+  const idx = currentIndex(s.schedule, now);
+  const item = idx >= 0 ? s.schedule[idx] : null;
+  const onAir = !!item && (!!item.items || !!parseLink(item.url));
+  const nxt = s.schedule.find(x => x.start > now) || null;
 
   $("name").textContent = s.name; $("offName").textContent = s.name; $("foot").textContent = s.name;
   document.title = s.name + " – Watch Live";
-  $("badge").classList.toggle("off", !p);
-  $("badgeT").textContent = p ? "LIVE" : "OFF AIR";
+  $("badge").classList.toggle("off", !onAir);
+  $("badgeT").textContent = onAir ? "LIVE" : "OFF AIR";
 
-  $("lt").classList.toggle("on", !!p);
-  setLoop($("nowTitle"), p ? (item.title || "Now showing") : "We are off air", $("nowTitle").parentElement, false);
-  const dt = p && item.desc ? item.desc : "";
-  $("descText").textContent = dt;
-  $("desc").hidden = !dt;
+  $("lt").classList.toggle("on", onAir);
+  setLoop($("nowTitle"), onAir ? (item.title || "Now showing") : "We are off air", $("nowTitle").parentElement);
 
-  const nx = s.playlist.length > 1 ? s.playlist[(s.index + 1) % s.playlist.length] : null;
-  $("nextTitle").textContent = nx ? (nx.title || "Next programme") : "Repeats";
-  if (!p) $("next").classList.remove("on");
+  // NEXT appears during the last 30 seconds before the next programme
+  const showNext = !!nxt && nxt.start - now <= 30000;
+  $("nextTitle").textContent = showNext ? (nxt.title || "Next programme") : "";
+  $("next").classList.toggle("on", showNext);
 
-  const tick = s.ticker || ("Welcome to " + s.name + " · Stay tuned");
-  setTicker(tick);
-
-  // Show the picture whenever something is on air, regardless of the player's state
-  $("offair").hidden = !!p;
-  try {
-    tv.update(s);
-  } catch (e) {
-    console.error("TV error:", e);
-    if (/[?&]debug=1/.test(location.search)) $("offMsg").textContent = "ERROR: " + e.message;
-  }
+  setTicker(s.ticker || ("Welcome to " + s.name + " · Stay tuned"));
+  tv.update(s);
 }
 
 function tickClock() {
@@ -175,6 +150,14 @@ function tickClock() {
 tickClock(); setInterval(tickClock, 15000);
 $("year").textContent = new Date().getFullYear();
 
+$("fs").onclick = () => { const el = $("tv"); (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
+$("snd").onclick = () => tv.unmute();
+setInterval(() => { $("snd").hidden = !tv.isMuted(); }, 500);
+
+// Re-check the schedule every second, so programmes start and end on time
+setInterval(() => render(current), 1000);
+
+tv.start();
 render(cleanState(null));
 try {
   onSnapshot(ref,
