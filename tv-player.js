@@ -17,10 +17,10 @@ function loadYouTubeAPI() {
 // Length of each YouTube video in seconds, learned on this device (videoId -> seconds)
 const durs = {};
 
-// Learns the lengths of videos we do not know yet, with hidden players.
 async function learnLengths(ids) {
   await loadYouTubeAPI();
   for (const id of ids) {
+    if (durs[id] > 0) continue;
     await new Promise(resolve => {
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px";
@@ -45,7 +45,7 @@ async function learnLengths(ids) {
   }
 }
 
-// Index of the programme on air at time `now`: the latest one whose start time has passed. -1 if none.
+// Index of the entry on air at time `now`: the latest one whose start time has passed. -1 if none.
 export function currentIndex(schedule, now = Date.now()) {
   if (!Array.isArray(schedule)) return -1;
   let idx = -1;
@@ -53,7 +53,7 @@ export function currentIndex(schedule, now = Date.now()) {
   return idx;
 }
 
-// Where a playlist is at time `now`: which item, and at which second. null while some lengths are unknown.
+// Where a playlist is at time `now`, used only when a viewer first arrives. null while lengths are unknown.
 function playlistPos(items, startMs, now) {
   const ids = items.map(i => parseLink(i.url).videoId);
   if (ids.some(id => !(durs[id] > 0))) return null;
@@ -73,9 +73,14 @@ export function createTV({ root, offEl, muted = false }) {
   const ytWrap = root.querySelector(".yt");
   const fbWrap = root.querySelector(".fb");
   const shield = root.querySelector(".shield");
-  let started = false, player = null, ready = false, cur = null, last = null, fbKey = "", probing = false;
 
+  let started = false, last = null, probing = false, fbKey = "", act = 0;
+  let cur = null;        // what is on screen now
+  let nxt = null;        // key of the programme already loaded (hidden) and waiting to start
+  const P = [null, null], R = [false, false], H = [];
+  const pl = { entryStart: null, k: 0, anchor: 0, n: 0, learning: false };
   let dbg = null;
+
   function log(msg) {
     if (!/[?&]debug=1/.test(location.search)) return;
     if (!dbg) {
@@ -86,74 +91,122 @@ export function createTV({ root, offEl, muted = false }) {
     dbg.textContent = msg;
   }
 
+  function stopAll() { P.forEach(p => { try { p && p.stopVideo(); } catch (e) {} }); }
+
   function showOff() {
     offEl.hidden = false;
     ytWrap.hidden = true; fbWrap.hidden = true; shield.hidden = true;
     fbWrap.textContent = ""; fbKey = "";
-    if (player && ready) { try { player.stopVideo(); } catch (e) {} }
+    stopAll();
   }
 
-  // Works out what should be on screen right now
-  function plan(s, now) {
+  function setVisible(i) { H.forEach((h, j) => { h.style.visibility = j === i ? "visible" : "hidden"; }); }
+
+  // What should be on screen at time `now`
+  function target(s, now) {
     const idx = currentIndex(s.schedule, now);
     if (idx < 0) return null;
     const it = s.schedule[idx];
+    const nextEntry = s.schedule[idx + 1] || null;
 
     if (it.items) {
-      const pos = playlistPos(it.items, it.start, now);
-      if (!pos) {
-        // Lengths still being learned: start the first item, and correct it as soon as they are known
-        return { key: "pl|" + it.start + "|learning", videoId: parseLink(it.items[0].url).videoId, startSec: 0, live: false, item: it, learning: true };
+      const n = it.items.length;
+      if (pl.entryStart !== it.start) {
+        // First time we see this playlist: join it where it is now
+        const pos = playlistPos(it.items, it.start, now);
+        pl.entryStart = it.start;
+        pl.n = n;
+        pl.learning = !pos;
+        pl.k = pos ? pos.k : 0;
+        pl.anchor = pos ? now - pos.startSec * 1000 : now;
       }
-      return { key: "pl|" + it.start + "|" + pos.k, videoId: parseLink(it.items[pos.k].url).videoId, startSec: pos.startSec < 3 ? 0 : pos.startSec, live: false, item: it, pl: true };
+      if (pl.k >= n) pl.k = 0;
+      const vid = parseLink(it.items[pl.k].url).videoId;
+      const nk = (pl.k + 1) % n;
+      const startSec = Math.max(0, (now - pl.anchor) / 1000);
+      const dur = durs[vid] || 0;
+      return {
+        key: "pl|" + it.start + "|" + pl.k, videoId: vid, startSec, live: false, pl: true,
+        dur, learning: pl.learning, item: it,
+        remaining: dur ? dur - startSec : Infinity,
+        nextKey: "pl|" + it.start + "|" + nk, nextVideoId: parseLink(it.items[nk].url).videoId
+      };
     }
 
     const p = parseLink(it.url);
     if (!p) return null;
     if (p.kind === "facebook") return { key: idx + "|" + it.start, fb: p.href, item: it };
+
+    // Next entry, so it can be loaded (hidden) just before it starts
+    let nextKey = null, nextVideoId = null;
+    if (nextEntry) {
+      if (nextEntry.items) { nextKey = "pl|" + nextEntry.start + "|0"; nextVideoId = parseLink(nextEntry.items[0].url).videoId; }
+      else {
+        const np = parseLink(nextEntry.url);
+        if (np && np.kind === "youtube") { nextKey = (idx + 1) + "|" + nextEntry.start; nextVideoId = np.videoId; }
+      }
+    }
+    const videoId = p.videoId;
+    const startSec = it.live ? 0 : Math.max(0, (now - it.start) / 1000);
     return {
-      key: idx + "|" + it.start,
-      videoId: p.videoId,
-      startSec: it.live ? 0 : Math.max(0, (now - it.start) / 1000),
-      live: it.live,
-      item: it
+      key: idx + "|" + it.start, videoId, startSec, live: it.live, pl: false,
+      dur: durs[videoId] || 0, item: it,
+      remaining: nextEntry ? nextEntry.start - now : Infinity,
+      nextKey, nextVideoId
     };
   }
 
-  function loadNow(videoId, startSec, live) {
-    if (!player || !ready) return;
-    const o = { videoId };
-    // Recorded video: start at the right second. Live: join the live stream as it is now.
-    if (!live) o.startSeconds = Math.max(0, Math.round(startSec || 0));
-    log("playing " + videoId + " from " + (o.startSeconds || 0) + "s");
-    player.loadVideoById(o);
+  // Start the programme: swap to the one already loaded, or load it now
+  function switchTo(t) {
+    if (nxt === t.key && P[1 - act] && R[1 - act]) {
+      const old = act;
+      act = 1 - act;
+      setVisible(act);
+      const p = P[act];
+      if (!t.live && t.startSec > 1) { try { p.seekTo(t.startSec, true); } catch (e) {} }
+      try { p.playVideo(); } catch (e) {}
+      try { P[old].stopVideo(); } catch (e) {}
+      nxt = null;
+    } else {
+      if (!P[act] || !R[act]) return false;
+      setVisible(act);
+      const o = { videoId: t.videoId };
+      if (!t.live) o.startSeconds = t.startSec;
+      P[act].loadVideoById(o);
+    }
+    cur = { key: t.key, videoId: t.videoId, pl: t.pl, live: t.live, done: false };
+    return true;
+  }
+
+  // Load the next programme into the hidden player, ready to start at once
+  function preload(t) {
+    const o = 1 - act;
+    if (!P[o] || !R[o] || !t.nextVideoId) return;
+    if (nxt === t.nextKey) return;
+    try { P[o].cueVideoById({ videoId: t.nextVideoId, startSeconds: 0 }); } catch (e) {}
+    nxt = t.nextKey;
   }
 
   function update(s) {
     if (!s || !Array.isArray(s.schedule)) return;
     last = s;
     if (!started) return;
-    const t = plan(s, Date.now());
+    const t = target(s, Date.now());
     if (!t) { showOff(); cur = null; return; }
 
-    // Learn playlist lengths in the background, then correct the position
     if (t.learning && !probing) {
       probing = true;
-      const ids = [...new Set(t.item.items.map(i => parseLink(i.url).videoId))].filter(id => !(durs[id] > 0));
+      const ids = [...new Set(t.item.items.map(i => parseLink(i.url).videoId))];
       learnLengths(ids).then(() => { probing = false; update(last); });
     }
 
-    // This recorded programme has finished: stand-by until the next one starts
-    if (cur && cur.key === t.key && cur.done) { showOff(); return; }
-    offEl.hidden = true;
-
     if (t.fb) {
-      if (player && ready) { try { player.pauseVideo(); } catch (e) {} }
-      ytWrap.hidden = true; shield.hidden = true; fbWrap.hidden = false;
+      stopAll();
+      ytWrap.hidden = true; shield.hidden = true; fbWrap.hidden = false; offEl.hidden = true;
       cur = { key: t.key, fb: true, done: false };
-      const key = t.fb + "|" + t.key;
-      if (fbKey !== key) {
-        fbKey = key; fbWrap.textContent = "";
+      const k = t.fb + "|" + t.key;
+      if (fbKey !== k) {
+        fbKey = k; fbWrap.textContent = "";
         const f = document.createElement("iframe");
         f.src = "https://www.facebook.com/plugins/video.php?href=" + encodeURIComponent(t.fb) + "&show_text=false&autoplay=true&width=1280";
         f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
@@ -163,65 +216,83 @@ export function createTV({ root, offEl, muted = false }) {
       return;
     }
 
+    // A single recorded programme: know its length first, and never restart one that has already finished
+    if (!t.pl && !t.live) {
+      if (!(t.dur > 0)) {
+        if (!probing) { probing = true; learnLengths([t.videoId]).then(() => { probing = false; update(last); }); }
+        return;
+      }
+      if (t.startSec >= t.dur - 1) {
+        if (!cur || cur.key !== t.key) cur = { key: t.key, videoId: t.videoId, done: true };
+        showOff();
+        return;
+      }
+    }
+
+    if (cur && cur.key === t.key && cur.done) { showOff(); return; }
+
+    offEl.hidden = true; ytWrap.hidden = false; shield.hidden = false;
     fbWrap.hidden = true; fbWrap.textContent = ""; fbKey = "";
-    ytWrap.hidden = false; shield.hidden = false;
+
     if (!cur || cur.key !== t.key || cur.fb) {
-      cur = { key: t.key, videoId: t.videoId, live: t.live, done: false, pl: !!t.pl };
-      loadNow(t.videoId, t.startSec, t.live);
+      if (!switchTo(t)) return;
+    }
+    if (t.nextKey && t.remaining <= 20) preload(t);
+    log("on air: " + t.videoId + " at " + Math.round(t.startSec) + "s" + (nxt ? " | next ready" : ""));
+  }
+
+  // A playlist item ended: the next one starts now, from its first second
+  function playlistAdvance() {
+    pl.k = (pl.k + 1) % pl.n;
+    pl.anchor = Date.now();
+  }
+
+  function onState(i, e) {
+    if (e.data === 2 && i === act && cur && !cur.done) { try { P[i].playVideo(); } catch (err) {} }
+    if (e.data !== 0 || i !== act || !cur || cur.fb) return;
+    if (cur.pl) playlistAdvance();
+    else if (!cur.live) cur.done = true;
+    if (last) update(last);
+  }
+
+  async function ensurePlayers() {
+    if (P[0]) return;
+    await loadYouTubeAPI();
+    for (let i = 0; i < 2; i++) {
+      const host = document.createElement("div");
+      host.style.visibility = i === 0 ? "visible" : "hidden";
+      H.push(host);
+      ytWrap.appendChild(host);
+      P[i] = new YT.Player(host, {
+        width: "100%", height: "100%",
+        playerVars: {
+          autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0,
+          modestbranding: 1, iv_load_policy: 3, playsinline: 1, mute: muted ? 1 : 0
+        },
+        events: {
+          onReady: e => {
+            R[i] = true;
+            try { e.target.getIframe().setAttribute("allow", "autoplay; encrypted-media; picture-in-picture; fullscreen"); } catch (err) {}
+            if (muted) e.target.mute(); else e.target.unMute();
+            if (last) update(last);
+          },
+          onStateChange: ev => onState(i, ev)
+        }
+      });
     }
   }
 
-  async function ensurePlayer() {
-    if (player) return;
-    await loadYouTubeAPI();
-    const host = document.createElement("div");
-    ytWrap.appendChild(host);
-    player = new YT.Player(host, {
-      width: "100%", height: "100%",
-      playerVars: {
-        autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0,
-        modestbranding: 1, iv_load_policy: 3, playsinline: 1, mute: muted ? 1 : 0
-      },
-      events: {
-        onReady: () => {
-          ready = true;
-          try { player.getIframe().setAttribute("allow", "autoplay; encrypted-media; picture-in-picture; fullscreen"); } catch (e) {}
-          if (muted) player.mute(); else player.unMute();
-          cur = null;
-          if (last) update(last);
-        },
-        onError: e => {
-          // 2 = bad link, 100 = removed or private, 101/150 = the owner does not allow it on other sites
-          log("YouTube error " + e.data + " on " + (cur && cur.videoId));
-          if (cur) { cur.done = true; if (last) update(last); }
-        },
-        onStateChange: e => {
-          // A recorded video that reaches its end is finished (playlists move on by the clock)
-          if (e.data === 0 && cur && cur.videoId && !cur.live && !cur.done) {
-            cur.done = true;
-            if (last) {
-              if (cur.pl) setTimeout(() => last && update(last), 800);
-              else update(last);
-            }
-          }
-          // Keep it playing if the browser pauses it
-          if (e.data === 2 && cur && cur.videoId) { try { player.playVideo(); } catch (err) {} }
-        }
-      }
-    });
-  }
-
-  // If the browser did not start the video (or it is cued and waiting), start it again
+  // If the browser has not started the visible video, start it again
+  let tries = 0;
   setInterval(() => {
-    if (!player || !ready || !cur || !cur.videoId || cur.done) return;
-    const st = player.getPlayerState();
+    if (!cur || cur.done || cur.fb || !R[act] || !P[act]) return;
+    const st = P[act].getPlayerState();
     if (st === -1 || st === 5 || st === 2) {
-      log("starting " + cur.videoId + " (state " + st + ")");
-      try { player.playVideo(); } catch (e) {}
-      // Still not started after a retry: start muted so the picture plays; the sound button turns it back on
-      if (cur.tries = (cur.tries || 0) + 1, cur.tries >= 2) { try { player.mute(); player.playVideo(); } catch (e) {} }
+      tries++;
+      try { P[act].playVideo(); } catch (e) {}
+      if (tries >= 2) { try { P[act].mute(); P[act].playVideo(); } catch (e) {} }
     } else {
-      cur.tries = 0;
+      tries = 0;
     }
   }, 2000);
 
@@ -229,11 +300,11 @@ export function createTV({ root, offEl, muted = false }) {
     start() {
       if (started) return;
       started = true;
-      ensurePlayer();
+      ensurePlayers();
       if (last) update(last);
     },
-    unmute() { if (player && ready) { try { player.unMute(); } catch (e) {} } },
-    isMuted() { return !(player && ready) || player.isMuted(); },
+    unmute() { if (P[act] && R[act]) { try { P[act].unMute(); } catch (e) {} } },
+    isMuted() { return !(P[act] && R[act]) || P[act].isMuted(); },
     update
   };
 }
