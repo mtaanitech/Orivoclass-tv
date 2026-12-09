@@ -47,6 +47,7 @@ async function learnLengths(ids) {
 
 // Index of the programme on air at time `now`: the latest one whose start time has passed. -1 if none.
 export function currentIndex(schedule, now = Date.now()) {
+  if (!Array.isArray(schedule)) return -1;
   let idx = -1;
   for (let i = 0; i < schedule.length; i++) if (schedule[i].start <= now) idx = i;
   return idx;
@@ -129,6 +130,7 @@ export function createTV({ root, offEl, muted = false }) {
   }
 
   function update(s) {
+    if (!s || !Array.isArray(s.schedule)) return;
     last = s;
     if (!started) return;
     const t = plan(s, Date.now());
