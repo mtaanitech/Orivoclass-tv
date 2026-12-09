@@ -102,9 +102,8 @@ export function createTV({ root, offEl, muted = false }) {
 
   function setVisible(i) { H.forEach((h, j) => { h.style.visibility = j === i ? "visible" : "hidden"; }); }
 
-  // What should be on screen at time `now`
-  function target(s, now) {
-    const idx = currentIndex(s.schedule, now);
+  // What should be on screen at time `now`, for the entry at index `idx`
+  function targetFor(s, now, idx) {
     if (idx < 0) return null;
     const it = s.schedule[idx];
     const nextEntry = s.schedule[idx + 1] || null;
@@ -191,7 +190,15 @@ export function createTV({ root, offEl, muted = false }) {
     if (!s || !Array.isArray(s.schedule)) return;
     last = s;
     if (!started) return;
-    const t = target(s, Date.now());
+    const now = Date.now();
+    let t = targetFor(s, now, currentIndex(s.schedule, now));
+    // A scheduled video that has finished hands over to the playlist, which goes on by itself
+    const finished = t && !t.pl && !t.fb && !t.live && ((t.dur > 0 && t.startSec >= t.dur - 1) || (cur && cur.key === t.key && cur.done));
+    if (finished) {
+      let f = -1;
+      s.schedule.forEach((x, i) => { if (x.items && x.start <= now) f = i; });
+      if (f >= 0) t = targetFor(s, now, f);
+    }
     if (!t) { showOff(); cur = null; return; }
 
     if (t.learning && !probing) {
