@@ -208,7 +208,7 @@ export function createTV({ root, offEl, muted = false }) {
       if (!probing) {
         probing = true;
         const ids = [...new Set(t.item.items.map(i => parseLink(i.url).videoId))];
-        learnLengths(ids).then(() => { probing = false; update(last); });
+        learnLengths(ids).catch(() => {}).then(() => { probing = false; update(last); });
       }
       return;
     }
@@ -232,7 +232,7 @@ export function createTV({ root, offEl, muted = false }) {
     // A single recorded programme: know its length first, and never restart one that has already finished
     if (!t.pl && !t.live) {
       if (!(t.dur > 0)) {
-        if (!probing) { probing = true; learnLengths([t.videoId]).then(() => { probing = false; update(last); }); }
+        if (!probing) { probing = true; learnLengths([t.videoId]).catch(() => {}).then(() => { probing = false; update(last); }); }
         return;
       }
       if (t.startSec >= t.dur - 1) {
